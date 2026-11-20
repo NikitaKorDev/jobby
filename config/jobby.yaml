@@ -58,6 +58,19 @@ batch:
   # Listings are processed in search-score bands; within a band, newest first.
   newest_first: true
 
+determinator:
+  # Where required / nice-to-have technologies come from when the board gives
+  # no lists (bulldog, olx, part of nofluff):
+  #   llm     the Ollama model reads them from the description (~20 s / listing)
+  #   logreg  the small trained model (jobby/determinator/tech_model.py, ~15 ms);
+  #           built by experiments/tiny_extractor (export_model.py). Matched
+  #           qwen3.5:2b on held-out listings (required F1 0.466 vs 0.460).
+  # With logreg, "too many required technologies missing" can say no without
+  # a model call; listings that pass still get the LLM for years, languages
+  # and work mode. A missing model file falls back to llm (logged).
+  tech_extractor: logreg
+  tech_model: models/tech_extractor.json
+
 search:
   # Pre-search before the determinator (see jobby/search/). It ranks rather than
   # filters: a listing is excluded only on strong evidence; unknowns stay in.

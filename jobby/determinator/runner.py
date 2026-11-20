@@ -24,6 +24,7 @@ from ..tags import load_tags
 from . import extract as extraction
 from .decide import Decision, Facts, decide, missing_required
 from .resume_tags import known_technologies, tags_hash
+from .tech_model import TechModel, TechModelError
 
 Log = Callable[[str], None]
 
@@ -125,6 +126,8 @@ def run(
     redecide_all: bool = False,
     dry_run: bool = False,
     model: str | None = None,
+    tech_extractor: str | None = None,
+    text_only: bool = False,
     log: Log = print,
     chat_fn=chat,
 ) -> dict[str, Any]:
@@ -144,6 +147,17 @@ def run(
     digest = tags_hash(known)
     store = Store(cfg.storage.sqlite)
     summary: dict[str, Any] = {"started_at": utcnow(), "model": model_name, "tags_hash": digest}
+
+    # Technologies for listings whose board gives no lists: the small tech
+    # model when configured (and present), else the LLM's extraction.
+    tech_model: TechModel | None = None
+    if (tech_extractor or cfg.determinator.tech_extractor) == "logreg":
+        try:
+            tech_model = TechModel.load(cfg.determinator.tech_model)
+            log(f"technologies without a board list: tech model {tech_model.name}")
+        except TechModelError as exc:
+            log(f"WARNING: {exc}; using the LLM's technology extraction instead")
+    summary["tech_extractor"] = tech_model.name if tech_model else "llm"
     try:
         # Item 6: re-decide when the resume gained a technology.
         previous = store.meta_json("resume_tags")
@@ -164,6 +178,9 @@ def run(
         live = [item for item in ranked if item.excluded is None and item.dup_of is None]
         done_ids = store.evaluated_ids()
         todo = [item for item in live if item.features.job_id not in done_ids]
+        if text_only:
+            # Only listings whose board gives no technology lists (where the tech model applies).
+            todo = [item for item in todo if item.features.techs_required is None]
         cap = limit if limit is not None else cfg.batch.max_per_run
         if cap is not None:
             todo = todo[:cap]
@@ -183,7 +200,7 @@ def run(
         if dry_run or not todo:
             return summary
 
-        counts = {"yes": 0, "no": 0, "rules_only": 0, "failed": 0, "skipped": 0}
+        counts = {"yes": 0, "no": 0, "rules_only": 0, "failed": 0, "skipped": 0, "tech_model": 0}
         model_seconds: list[float] = []
         stopped = False
         try:
@@ -191,9 +208,15 @@ def run(
                 listing = listings[item.features.job_id]
                 facts = facts_from_features(item.features)
                 status, note, used_model = EVAL_OK, None, None
+                if facts.required_board is None and tech_model is not None:
+                    predicted = tech_model.predict(listing.title, listing.description or "")
+                    facts.required_text, facts.nice_text = predicted.required, predicted.nice
+                    facts.text_model = tech_model.name
+                    counts["tech_model"] += 1
+                has_tech_list = facts.required_board is not None or facts.required_text is not None
 
-                # Rules first: the board's required list may already say no.
-                if facts.required_board is not None and len(
+                # Rules first: the board's (or the tech model's) required list may already say no.
+                if has_tech_list and len(
                     missing_required(facts, tags, set(known))
                 ) > criteria.max_missing_required:
                     status = EVAL_RULES_ONLY
@@ -203,7 +226,7 @@ def run(
                     stopped = True
                     break
                 else:
-                    with_tech = facts.required_board is None
+                    with_tech = not has_tech_list
                     prompt = extraction.build_prompt(listing, with_technologies=with_tech)
                     if not extraction.fits(prompt, num_ctx=cfg.ollama.num_ctx, num_predict=cfg.ollama.num_predict):
                         log(f"  skip (too long for num_ctx={cfg.ollama.num_ctx}): {listing.title[:60]}")
@@ -242,7 +265,7 @@ def run(
                     eta = f" eta~{(len(todo) - index) * mean / 3600:.1f}h"
                 log(
                     f"  {index}/{len(todo)} [{item.band}] {decision.worth_it:>3} {decision.chance:>3} "
-                    f"{'rules' if status == EVAL_RULES_ONLY else 'model'}{eta}  "
+                    f"{'rules' if status == EVAL_RULES_ONLY else 'model'}{'+tm' if facts.required_text is not None else ''}{eta}  "
                     f"{listing.title[:60]} — {listing.company[:30]}"
                 )
         except KeyboardInterrupt:

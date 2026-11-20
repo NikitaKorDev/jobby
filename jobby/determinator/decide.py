@@ -37,6 +37,11 @@ class Facts:
     work_mode: str | None = None
     work_mode_source: str | None = None
     years_text: int | None = None
+    # From the small tech model (tech_model.py) when the board gives no lists;
+    # None when it was not used. Ranks below the board's lists, above the LLM's.
+    required_text: list[str] | None = None
+    nice_text: list[str] | None = None
+    text_model: str | None = None
     # From the model; None when the model was not asked.
     model: dict[str, Any] | None = None
 
@@ -67,6 +72,8 @@ def required_technologies(facts: Facts, tags: Tags) -> tuple[list[str], str]:
     """(canonical required technologies, where they came from)."""
     if facts.required_board is not None:
         return list(facts.required_board), "board"
+    if facts.required_text is not None:
+        return list(facts.required_text), "tech model"
     model = facts.model or {}
     raw = model.get("required_technologies")
     if isinstance(raw, list):
@@ -77,6 +84,8 @@ def required_technologies(facts: Facts, tags: Tags) -> tuple[list[str], str]:
 def nice_technologies(facts: Facts, tags: Tags) -> list[str]:
     if facts.nice_board is not None:
         return list(facts.nice_board)
+    if facts.nice_text is not None:
+        return list(facts.nice_text)
     raw = (facts.model or {}).get("nice_to_have_technologies")
     return canonical_techs([str(item) for item in raw], tags) if isinstance(raw, list) else []
 

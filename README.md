@@ -86,7 +86,10 @@ flowchart LR
    evaluated once.
 2. **Rules before the model.** When a board lists required technologies and
    more of them are missing from your skills than `max_missing_required`
-   allows, the listing is a "no" without a model call.
+   allows, the listing is a "no" without a model call. For boards without
+   such lists, a small trained model (`jobby/determinator/tech_model.py`,
+   ~15 ms per listing) predicts them from the description first, when
+   `determinator.tech_extractor` is `logreg` (see [Tech model](#tech-model)).
 3. **Extraction** (`jobby/determinator/extract.py`). The model reads the
    description and returns structured JSON, checked against a schema. It
    reports facts and doesn't judge.
@@ -227,6 +230,27 @@ listings it got wrong and why, and seconds per listing. It also checks that
 the pre-search never excludes, merges away or buries a listing you labeled
 "yes". Results go to `bench/<timestamp>/report.md` (gitignored, since they
 contain verdicts about your resume).
+
+## Tech model
+
+Boards like bulldog and olx publish no technology lists, so the LLM used to
+read them from the description (~20 s per listing). A 2 MB logistic
+regression trained on justjoin and nofluff listings, whose boards do publish
+required and nice-to-have lists, does the same job in ~15 ms. On held-out
+companies it matched qwen3.5:2b (required-technology F1 0.466 vs 0.460).
+Details: `experiments/tiny_extractor/README.md`.
+
+```yaml
+determinator:
+  tech_extractor: logreg            # or llm
+  tech_model: models/tech_extractor.json
+```
+
+Build the model file (gitignored: its vocabulary includes your resume
+technologies) with the experiment scripts, then `export_model`. Without the
+file Jobby logs a warning and uses the LLM. `python -m jobby run --text-only`
+evaluates only listings without board lists; `--tech-extractor llm|logreg`
+overrides the setting for one run.
 
 ## Privacy
 

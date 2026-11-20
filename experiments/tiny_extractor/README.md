@@ -75,3 +75,23 @@ $P -m experiments.tiny_extractor.report          # -> out/report.md
 ```
 
 `out/` (datasets, models, predictions, report) is gitignored.
+
+## In jobby
+
+The feature code lives in `jobby/determinator/tech_model.py` (these scripts
+import it from there). `export_model` turns the logistic regression into the
+JSON jobby loads (`models/tech_extractor.json`, gitignored), after checking
+that pure-Python scoring equals scikit-learn and that jobby reproduces the
+experiment's predictions on every test listing.
+
+```bash
+$P -m experiments.tiny_extractor.export_model
+```
+
+Sandboxed test run (the real `data/jobby.sqlite3` is only read):
+
+```bash
+$P -m experiments.tiny_extractor.test_run prepare     # copy DB + config to data/test-run/
+python -m jobby --config data/test-run/jobby.yaml run --text-only
+$P -m experiments.tiny_extractor.test_run compare     # old LLM vs new verdicts
+```

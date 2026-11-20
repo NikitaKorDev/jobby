@@ -224,18 +224,33 @@ def _source_db(path: Path) -> None:
     conn.close()
 
 
+def _test_config(tmp_path: Path, db: Path, tags_file: Path, *, tech_extractor: str, tech_model: Path | None = None):
+    """The real config with the test's own source, storage, tags and strict criteria
+    (never the user's criteria.yaml or model files)."""
+    criteria = tmp_path / "criteria.yaml"
+    criteria.write_text(
+        "work_modes_allowed: [remote]\nlanguages_allowed: [polish, english]\n"
+        "seniority_allowed: [intern, junior, mid]\nmax_years_experience: 2\nmax_missing_required: 0\n",
+        encoding="utf-8",
+    )
+    cfg = load_config()
+    return dataclasses.replace(
+        cfg,
+        source=dataclasses.replace(cfg.source, mode="duckdb", path=db),
+        storage=StorageConfig(sqlite=tmp_path / "jobby.sqlite3"),
+        resume=dataclasses.replace(cfg.resume, tags=tags_file, criteria=criteria),
+        determinator=dataclasses.replace(
+            cfg.determinator, tech_extractor=tech_extractor, tech_model=tech_model or tmp_path / "missing.json"
+        ),
+    )
+
+
 def test_runner_end_to_end(tmp_path, monkeypatch):
     db = tmp_path / "source.duckdb"
     _source_db(db)
     tags_file = tmp_path / "resume_tags.yaml"
     tags_file.write_text("technologies: [Python, SQL, Docker]\n", encoding="utf-8")
-    cfg = load_config()
-    cfg = dataclasses.replace(
-        cfg,
-        source=dataclasses.replace(cfg.source, path=db),
-        storage=StorageConfig(sqlite=tmp_path / "jobby.sqlite3"),
-        resume=dataclasses.replace(cfg.resume, tags=tags_file),
-    )
+    cfg = _test_config(tmp_path, db, tags_file, tech_extractor="llm")
     monkeypatch.setattr(runner_mod, "resolve_ollama_url", lambda cfg: "http://stub")
     calls: list[str] = []
 
@@ -249,7 +264,7 @@ def test_runner_end_to_end(tmp_path, monkeypatch):
 
     logs: list[str] = []
     summary = runner_mod.run(cfg, chat_fn=fake_chat, log=logs.append)
-    assert summary["counts"] == {"yes": 2, "no": 1, "rules_only": 1, "failed": 0, "skipped": 0}
+    assert summary["counts"] == {"yes": 2, "no": 1, "rules_only": 1, "failed": 0, "skipped": 0, "tech_model": 0}
     assert len(calls) == 2  # "gap" was decided by the rules alone, "old" excluded
 
     with Store(cfg.storage.sqlite) as store:
@@ -270,3 +285,100 @@ def test_runner_end_to_end(tmp_path, monkeypatch):
     assert len(calls) == 1
     with Store(cfg.storage.sqlite) as store:
         assert store.result("gap")["worth_it"] == "yes"
+
+
+# -- tech model (jobby/determinator/tech_model.py) -------------------------------------
+def _tech_model_file(path: Path) -> Path:
+    """A hand-made model: python/django required, docker nice, sql never listed."""
+    path.write_text(json.dumps({
+        "format": "jobby-tech-model/1", "name": "test-model", "labels": ["required", "nice", "other"],
+        "t_req": 0.5, "t_nice": 0.5, "intercept": [0.0, 0.0, 0.0],
+        "weights": {"tech=python": [4, 0, 0], "tech=django": [4, 0, 0], "tech=docker": [0, 4, 0], "tech=sql": [0, 0, 4]},
+        "finder": {"terms": {"python": "python", "django": "django", "docker": "docker", "sql": "sql"}, "max_words": 1},
+    }), encoding="utf-8")
+    return path
+
+
+def test_tech_model_predicts_required_and_nice(tmp_path):
+    from jobby.determinator.tech_model import TechModel
+
+    model = TechModel.load(_tech_model_file(tmp_path / "m.json"))
+    pred = model.predict("Data Engineer", "Wymagania: Python, SQL. Mile widziane: Docker.")
+    assert pred.required == ["python"]
+    assert pred.nice == ["docker"]
+    assert pred.p_required["python"] > 0.9 and pred.p_required["sql"] < 0.1
+
+
+def test_tech_model_list_feeds_the_rules():
+    facts = Facts(title="x", required_text=["python", "django"], nice_text=["docker"], text_model="m")
+    decision = decide(facts, tags=TAGS, known=KNOWN, criteria=CRITERIA)
+    assert decision.worth_it == "no" and decision.missing_required == ["django"]
+    assert "(tech model)" in decision.reasoning
+
+
+def _untyped_db(path: Path) -> None:
+    """Two listings without board technology lists (like bulldog / olx)."""
+    conn = duckdb.connect(str(path))
+    conn.execute(
+        """create table dim_job_listings (
+            job_id varchar, job_board varchar, url varchar, company varchar, title varchar,
+            city varchar, description varchar, technologies varchar[], seniority varchar,
+            work_mode varchar, date_posted date, effective_from date, is_current boolean)"""
+    )
+    for job_id, text in (("ok", "Wymagania: Python. Praca w 100% zdalna."),
+                         ("gap", "Wymagania: Python, Django. Praca w 100% zdalna.")):
+        conn.execute(
+            "insert into dim_job_listings values (?, 'bulldogjobs', ?, 'Co ' || ?, 'Junior Developer ' || ?, "
+            "'Remote', ?, [], 'junior', 'remote', ?, ?, true)",
+            [job_id, f"https://example.com/{job_id}", job_id, job_id, text, date(2026, 11, 15), date(2026, 11, 15)],
+        )
+    conn.close()
+
+
+def _stub_chat(calls: list[str]):
+    def fake_chat(base_url, model, *, system, prompt, **kwargs):
+        calls.append(prompt)
+        payload = {"work_mode": "remote", "min_years_experience": None, "required_languages": [],
+                   "seniority": "junior", "role_summary": "Stub role."}
+        if "required_technologies" in prompt:
+            payload.update(required_technologies=["Python", "Django"], nice_to_have_technologies=[])
+        return ChatResult(text=json.dumps(payload), wall_s=0.01, metrics={})
+    return fake_chat
+
+
+def test_runner_with_tech_model(tmp_path, monkeypatch):
+    db = tmp_path / "source.duckdb"
+    _untyped_db(db)
+    tags_file = tmp_path / "resume_tags.yaml"
+    tags_file.write_text("technologies: [Python, SQL]\n", encoding="utf-8")
+    cfg = _test_config(tmp_path, db, tags_file, tech_extractor="logreg",
+                       tech_model=_tech_model_file(tmp_path / "m.json"))
+    monkeypatch.setattr(runner_mod, "resolve_ollama_url", lambda cfg: "http://stub")
+    calls: list[str] = []
+    summary = runner_mod.run(cfg, chat_fn=_stub_chat(calls), log=lambda _: None, text_only=True)
+
+    assert summary["tech_extractor"] == "test-model"
+    assert summary["counts"]["tech_model"] == 2
+    assert summary["counts"]["rules_only"] == 1  # "gap": Django missing, no model call
+    assert len(calls) == 1 and "required_technologies" not in calls[0]  # "ok": LLM only for the other facts
+    with Store(cfg.storage.sqlite) as store:
+        gap = store.result("gap")
+        assert gap["eval_status"] == "rules_only" and gap["missing_required"] == ["django"]
+        facts = Facts.from_dict(gap["extraction"]["facts"])
+        assert facts.required_text == ["python", "django"] and facts.text_model == "test-model"
+        assert store.result("ok")["worth_it"] == "yes"
+
+
+def test_runner_falls_back_to_llm_without_model_file(tmp_path, monkeypatch):
+    db = tmp_path / "source.duckdb"
+    _untyped_db(db)
+    tags_file = tmp_path / "resume_tags.yaml"
+    tags_file.write_text("technologies: [Python, SQL]\n", encoding="utf-8")
+    cfg = _test_config(tmp_path, db, tags_file, tech_extractor="logreg")  # model file does not exist
+    monkeypatch.setattr(runner_mod, "resolve_ollama_url", lambda cfg: "http://stub")
+    calls: list[str] = []
+    logs: list[str] = []
+    summary = runner_mod.run(cfg, chat_fn=_stub_chat(calls), log=logs.append)
+    assert summary["tech_extractor"] == "llm"
+    assert any("WARNING" in line and "tech model not found" in line for line in logs)
+    assert len(calls) == 2 and all("required_technologies" in prompt for prompt in calls)

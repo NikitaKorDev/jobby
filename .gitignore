@@ -26,3 +26,6 @@ jobby-plan.md
 # Tiny-extractor experiment: venv, datasets, models, predictions
 .venv-exp/
 experiments/tiny_extractor/out/
+
+# Trained tech model (vocabulary includes your resume technologies)
+/models/

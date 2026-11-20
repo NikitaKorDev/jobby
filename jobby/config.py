@@ -88,6 +88,15 @@ class SearchConfig:
 
 
 @dataclass(frozen=True)
+class DeterminatorConfig:
+    # Where required / nice technologies come from when the board gives no
+    # lists: "llm" = the Ollama model's extraction, "logreg" = the small
+    # trained model in tech_model (jobby/determinator/tech_model.py).
+    tech_extractor: str
+    tech_model: Path
+
+
+@dataclass(frozen=True)
 class Criteria:
     work_modes_allowed: tuple[str, ...]
     languages_allowed: tuple[str, ...]
@@ -124,6 +133,7 @@ class Config:
     tailor: TailorConfig
     batch: BatchConfig
     search: SearchConfig
+    determinator: DeterminatorConfig
     online_check: OnlineCheckConfig
     api: ApiConfig
     paths: PathsConfig
@@ -169,9 +179,14 @@ def load_config(path: str | Path | None = None, *, sample: str | None = None) ->
     batch = _section(raw, "batch")
     tailor = _section(raw, "tailor")
     search = _section(raw, "search")
+    determinator = _section(raw, "determinator")
     online = _section(raw, "online_check")
     api = _section(raw, "api")
     paths = _section(raw, "paths")
+
+    tech_extractor = str(determinator.get("tech_extractor", "llm")).strip().lower()
+    if tech_extractor not in {"llm", "logreg"}:
+        raise ConfigError(f"determinator.tech_extractor must be 'llm' or 'logreg', got {tech_extractor!r}")
 
     mode = str(source.get("mode", "fixture")).strip().lower()
     if mode not in {"fixture", "duckdb"}:
@@ -223,6 +238,10 @@ def load_config(path: str | Path | None = None, *, sample: str | None = None) ->
         search=SearchConfig(
             exclude_min_years=int(search.get("exclude_min_years", 4)),
             vocabulary_min_listings=int(search.get("vocabulary_min_listings", 5)),
+        ),
+        determinator=DeterminatorConfig(
+            tech_extractor=tech_extractor,
+            tech_model=_path(determinator.get("tech_model", "models/tech_extractor.json"), root, "determinator.tech_model"),
         ),
         online_check=OnlineCheckConfig(
             timeout_s=float(online.get("timeout_s", 4)),
@@ -277,6 +296,8 @@ def apply_sample(cfg: Config, name: str) -> Config:
             criteria=folder / "criteria.yaml",
         ),
         search=replace(cfg.search, exclude_min_years=99),
+        # The demo must not depend on a locally trained (gitignored) model file.
+        determinator=replace(cfg.determinator, tech_extractor="llm"),
         paths=replace(cfg.paths, resumes_dir=out / "resumes", bench_dir=out / "bench"),
     )
 

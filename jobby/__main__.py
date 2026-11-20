@@ -20,7 +20,8 @@ from .config import load_config
 def _cmd_run(cfg, args) -> int:
     from .determinator.runner import run
 
-    summary = run(cfg, limit=args.limit, redecide_all=args.redecide, dry_run=args.dry_run, model=args.model)
+    summary = run(cfg, limit=args.limit, redecide_all=args.redecide, dry_run=args.dry_run, model=args.model,
+                  tech_extractor=args.tech_extractor, text_only=args.text_only)
     counts = summary.get("counts")
     if counts:
         print(f"done: {counts}")
@@ -92,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--redecide", action="store_true", help="re-apply criteria.yaml to every stored result")
     p.add_argument("--dry-run", action="store_true", help="rank and report only")
     p.add_argument("--model", help="override ollama.model")
+    p.add_argument("--tech-extractor", choices=["llm", "logreg"],
+                   help="override determinator.tech_extractor for this run")
+    p.add_argument("--text-only", action="store_true",
+                   help="evaluate only listings whose board gives no technology lists")
     p.set_defaults(func=_cmd_run)
 
     p = sub.add_parser("serve", help="start the web UI")
