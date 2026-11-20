@@ -22,3 +22,7 @@ web/dist/
 
 # Personal design notes
 jobby-plan.md
+
+# Tiny-extractor experiment: venv, datasets, models, predictions
+.venv-exp/
+experiments/tiny_extractor/out/
