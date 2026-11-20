@@ -1,21 +1,27 @@
-# Evaluation criteria for the Determinator (jobby-plan.md item 12).
+# Evaluation criteria for the Determinator.
 #
-# This file is injected verbatim into the evaluation prompt, so edit it freely:
-# the determinator reads it on every run. Rules are combined with the resume
-# (which is the only source of truth about the candidate's skills).
-#
-# Anything not listed here is judged by the model against the resume:
-# seniority fit, technologies, employment type, salary.
+# The model only extracts facts from each listing; these rules are then applied
+# in Python (jobby/determinator/decide.py), so every "no" can be traced to one
+# rule below. Edit freely. After editing, `python -m jobby run --redecide`
+# re-applies the rules to every stored result without calling the model.
 
-must_have:
-  - >-
-    Remote work: the role must be fully remote or remote-first.
-    Office-only and hybrid-only roles do not qualify.
-  - >-
-    Language: Polish or English. A role that requires any other language
-    (for example German) does not qualify.
+# Remote work: the role must be fully remote. Hybrid and office roles do not
+# qualify. A listing whose work mode is unknown is kept (and marked as such).
+work_modes_allowed: [remote]
 
-# Free-form extra guidance appended to the prompt.
-notes: |
-  Roles that require several years of commercial experience are not worth
-  applying to.
+# Spoken languages the candidate can work in. A listing that requires any
+# other language (for example German) does not qualify.
+languages_allowed: [polish, english]
+
+# Seniority levels worth applying to. A listing qualifies when at least one of
+# its levels is allowed, or when its level is unknown.
+# Levels: intern, junior, mid, senior, lead, expert, manager.
+seniority_allowed: [intern, junior, mid]
+
+# Roles that require more years of commercial experience than this are not
+# worth applying to.
+max_years_experience: 2
+
+# How many required technologies may be missing from the resume before a
+# listing is not worth applying to (the strict setting is 0).
+max_missing_required: 4

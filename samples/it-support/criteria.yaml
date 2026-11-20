@@ -1,0 +1,9 @@
+# Sample candidate: junior IT support technician (fictional).
+# Same format as config/criteria.yaml.
+
+# Happy to work on site: support work usually is.
+work_modes_allowed: [remote, hybrid, office]
+languages_allowed: [polish, english]
+seniority_allowed: [intern, junior, mid]
+max_years_experience: 3
+max_missing_required: 3

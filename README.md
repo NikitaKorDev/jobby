@@ -12,6 +12,40 @@ a set of scrapers for Polish job boards (justjoin.it, No Fluff Jobs,
 Bulldogjob, pracuj.pl, praca.pl, OLX). Jobby only reads that data. It does no
 scraping of its own.
 
+## Try it
+
+The repository ships a demo: 12 real listings and three fictional candidates,
+each with a resume, a skills list and their own criteria.
+
+| Sample | Candidate | Typically matches |
+|---|---|---|
+| `it-support` | Junior IT support technician, 2 years | support and data-center roles, on site |
+| `java-fullstack` | Senior Java / Angular developer, 7 years | Java and full-stack roles, remote or hybrid |
+| `python-backend` | Senior Python backend developer, 8 years | the senior Python role |
+
+With Docker, one command builds the app, starts Ollama, pulls the models and
+evaluates the listings:
+
+```bash
+docker compose --profile ollama up --build
+# open http://127.0.0.1:8000 once the log says "Uvicorn running"
+```
+
+If Ollama already runs on your machine, leave out `--profile ollama`. Pick
+another candidate with `JOBBY_SAMPLE=it-support docker compose up`.
+
+Without Docker, after [setup](#setup):
+
+```bash
+python main.py --sample java-fullstack
+```
+
+The first start evaluates the listings before the UI opens, which takes a few
+minutes on a CPU. Results are kept, so later starts are immediate. A sample
+writes only to `data/demo/<name>/` and never touches your own data. Without a
+reachable Ollama, Jobby makes only the decisions its rules can make and stops
+at the first listing that needs the model.
+
 ## Principles
 
 - **Local by default.** Inference runs on Ollama, state lives in SQLite, and
@@ -89,8 +123,10 @@ dependency-free mock API.
 - [Ollama](https://ollama.com), with the models named in `config/jobby.yaml`
   pulled (by default `qwen3.5:2b` for evaluation and `qwen3:4b` for tailoring)
 - Node.js 22, only to build the web UI
-- Your resume as a `.docx` file
+- Your resume as a `.docx` file, or one of the sample candidates
 - A listings database from job-market-analysis, or the bundled demo database
+
+Docker with Compose covers all of the above for the demo.
 
 Jobby runs on CPU-only hardware. Expect tens of seconds per evaluated listing
 and a minute or two per tailored resume.
@@ -151,7 +187,14 @@ The `python -m jobby` command gives finer control:
 | `label [--count N] [--seed S]` | Label real listings yes or no, for benchmarking. |
 | `bench [--models A B ...]` | Compare models against your labels. |
 
-Every command takes `--config PATH` to use a different `jobby.yaml`.
+Every command takes `--config PATH` to use a different `jobby.yaml`, and
+`--sample NAME` to run as a sample candidate (for example
+`python -m jobby --sample it-support search`).
+
+Environment variables override the config, mainly for containers:
+`JOBBY_SAMPLE`, `JOBBY_API_HOST`, `JOBBY_OPEN_BROWSER` (`0` or `1`), and
+`OLLAMA_URL`, which accepts a comma-separated list of addresses to try in
+order.
 
 ## Configuration
 
@@ -214,8 +257,14 @@ jobby/
 │   └── ollama_client.py
 ├── web/                 Vite + React + TypeScript UI
 ├── fixtures/            demo listings database and its builder
+├── samples/             fictional candidates for the demo, and their builder
+├── Dockerfile           two stages: build the UI, then the Python app
+├── compose.yaml         demo stack, with optional Ollama
 └── tests/
 ```
+
+The Docker image contains no personal data: `.dockerignore` keeps out the
+same files git does.
 
 ## Development
 
@@ -225,4 +274,10 @@ cd web && npm run mock  # full API with sample data, no Python needed
 ```
 
 The tests replace the model with stubs and build their own resume and
-listings, so they run offline in a few seconds.
+listings, so they run offline in a few seconds. They also check that every
+sample candidate runs through the whole pipeline, and that a sample's skills
+list claims nothing its resume doesn't say.
+
+The sample resumes are generated, so edit the profiles in
+`samples/build_samples.py` and run `python samples/build_samples.py` instead
+of editing the DOCX files by hand.

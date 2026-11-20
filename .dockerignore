@@ -1,0 +1,23 @@
+# Personal data never enters the image.
+/resume/
+/resumes/
+/data/
+/bench/
+/config/resume_tags.yaml
+/config/labels.yaml
+/jobby-plan.md
+
+# Build output and local environments (the image builds its own).
+/.git/
+/.venv/
+**/__pycache__/
+**/*.py[cod]
+/.pytest_cache/
+/web/node_modules/
+/web/dist/
+
+# Not needed at runtime.
+/tests/
+/Dockerfile
+/compose.yaml
+/.dockerignore

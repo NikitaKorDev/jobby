@@ -1,4 +1,4 @@
-"""Tag normalization (jobby-plan.md item 3).
+"""Tag normalization.
 
 Database tags are free text ("JS", "JavaScript", "js"). Comparisons use the
 canonical names from config/tag_aliases.yaml; tags listed under ``ignore`` are

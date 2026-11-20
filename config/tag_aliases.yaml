@@ -1,4 +1,4 @@
-# Tag normalization (jobby-plan.md item 3).
+# Tag normalization.
 # Keys are lower-case aliases found in job listings or in the resume;
 # values are the canonical tag name used for comparisons.
 

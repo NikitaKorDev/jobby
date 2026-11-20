@@ -1,0 +1,9 @@
+# Sample candidate: senior Java / Angular full stack developer (fictional).
+# Same format as config/criteria.yaml.
+
+work_modes_allowed: [remote, hybrid]
+languages_allowed: [polish, english]
+seniority_allowed: [mid, senior]
+# No upper limit on required experience.
+max_years_experience: null
+max_missing_required: 2

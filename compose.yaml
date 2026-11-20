@@ -1,0 +1,51 @@
+# Demo: run Jobby as a fictional sample candidate against the demo listings.
+#
+#   docker compose up --build                     # uses an Ollama on the host
+#   docker compose --profile ollama up --build    # also runs Ollama in a container
+#   JOBBY_SAMPLE=it-support docker compose up     # another candidate
+#
+# Samples: it-support, java-fullstack, python-backend. Then open
+# http://127.0.0.1:8000.
+
+services:
+  jobby:
+    build: .
+    image: jobby
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      JOBBY_SAMPLE: ${JOBBY_SAMPLE:-java-fullstack}
+      # Tried in order: the bundled Ollama service, then an Ollama on the host.
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434,http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - jobby-data:/app/data
+    depends_on:
+      # Only with --profile ollama: wait until the models are pulled.
+      ollama-pull:
+        condition: service_completed_successfully
+        required: false
+
+  # Optional, enabled with --profile ollama. CPU only.
+  ollama:
+    image: ollama/ollama
+    profiles: [ollama]
+    volumes:
+      - ollama-models:/root/.ollama
+
+  # Pulls the models Jobby uses into the bundled Ollama, then exits.
+  ollama-pull:
+    image: ollama/ollama
+    profiles: [ollama]
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint:
+      - /bin/sh
+      - -c
+      - until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull qwen3.5:2b && ollama pull qwen3:4b
+
+volumes:
+  jobby-data:
+  ollama-models:

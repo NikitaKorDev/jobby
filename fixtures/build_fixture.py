@@ -2,7 +2,7 @@
 
 Real listings, real descriptions, real urls: 12 offers taken deterministically
 from the scrapers' backup (job_data_raw.json) and written in the Phase-3 schema
-from the root plan.md. Re-run this script to rebuild the fixture byte-for-byte.
+from the job-market-analysis plan.md. Re-run this script to rebuild the fixture byte-for-byte.
 
     .venv/bin/python jobby/fixtures/build_fixture.py
 

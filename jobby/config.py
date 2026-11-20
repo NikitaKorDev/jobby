@@ -3,13 +3,19 @@
 All tunables live in config/jobby.yaml. Relative paths resolve against the
 project folder (the one that contains config/). Nothing is hard-coded here
 beyond the defaults required to read that file.
+
+Environment overrides, for containers and one-off runs:
+  JOBBY_SAMPLE        run as a sample candidate (see apply_sample)
+  JOBBY_API_HOST      api.host (a container needs 0.0.0.0)
+  JOBBY_OPEN_BROWSER  api.open_browser (0/1)
+  OLLAMA_URL          Ollama base URL(s) to try first, comma-separated
 """
 
 from __future__ import annotations
 
 import os
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +47,7 @@ class ResumeConfig:
     source_path: Path
     criteria: Path
     tag_aliases: Path
+    tags: Path
 
 
 @dataclass(frozen=True)
@@ -54,14 +61,39 @@ class OllamaConfig:
 
 
 @dataclass(frozen=True)
+class TailorConfig:
+    # Model for resume tailoring; None = ollama.model. A larger model writes
+    # better edits but is slower, and tailoring runs one resume at a time.
+    model: str | None
+    num_predict: int
+    min_rewrites: int
+    max_rewrites: int
+
+
+@dataclass(frozen=True)
 class BatchConfig:
     max_per_run: int | None
     newest_first: bool
 
 
 @dataclass(frozen=True)
-class PrefilterConfig:
-    include_untagged: bool
+class SearchConfig:
+    # Exclude a listing outright when its description asks for at least this
+    # many years of experience (strong evidence only; the determinator applies
+    # the stricter criteria.yaml limit later).
+    exclude_min_years: int
+    # A technology seen in at least this many listings' tags is part of the
+    # vocabulary used to find technologies in titles and descriptions.
+    vocabulary_min_listings: int
+
+
+@dataclass(frozen=True)
+class Criteria:
+    work_modes_allowed: tuple[str, ...]
+    languages_allowed: tuple[str, ...]
+    seniority_allowed: tuple[str, ...]
+    max_years_experience: int | None
+    max_missing_required: int
 
 
 @dataclass(frozen=True)
@@ -89,8 +121,9 @@ class Config:
     storage: StorageConfig
     resume: ResumeConfig
     ollama: OllamaConfig
+    tailor: TailorConfig
     batch: BatchConfig
-    prefilter: PrefilterConfig
+    search: SearchConfig
     online_check: OnlineCheckConfig
     api: ApiConfig
     paths: PathsConfig
@@ -112,7 +145,15 @@ def _path(value: Any, root: Path, what: str) -> Path:
     return path if path.is_absolute() else (root / path).resolve()
 
 
-def load_config(path: str | Path | None = None) -> Config:
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def load_config(path: str | Path | None = None, *, sample: str | None = None) -> Config:
+    """Read jobby.yaml; ``sample`` (or JOBBY_SAMPLE) switches to a sample candidate."""
     config_path = Path(path).expanduser().resolve() if path else DEFAULT_CONFIG_PATH
     if not config_path.is_file():
         raise ConfigError(f"config file not found: {config_path}")
@@ -126,7 +167,8 @@ def load_config(path: str | Path | None = None) -> Config:
     resume = _section(raw, "resume")
     ollama = _section(raw, "ollama")
     batch = _section(raw, "batch")
-    prefilter = _section(raw, "prefilter")
+    tailor = _section(raw, "tailor")
+    search = _section(raw, "search")
     online = _section(raw, "online_check")
     api = _section(raw, "api")
     paths = _section(raw, "paths")
@@ -144,7 +186,11 @@ def load_config(path: str | Path | None = None) -> Config:
     cfg = Config(
         source=SourceConfig(
             mode=mode,
-            path=_path(source.get("path"), root, "source.path"),
+            path=(
+                _path(source.get("fixture_path", "fixtures/sample.duckdb"), root, "source.fixture_path")
+                if mode == "fixture"
+                else _path(source.get("path"), root, "source.path")
+            ),
             table=str(source.get("table", "dim_job_listings")),
         ),
         storage=StorageConfig(
@@ -154,30 +200,38 @@ def load_config(path: str | Path | None = None) -> Config:
             source_path=_path(resume.get("source_path"), root, "resume.source_path"),
             criteria=_path(resume.get("criteria", "config/criteria.yaml"), root, "resume.criteria"),
             tag_aliases=_path(resume.get("tag_aliases", "config/tag_aliases.yaml"), root, "resume.tag_aliases"),
+            tags=_path(resume.get("tags", "config/resume_tags.yaml"), root, "resume.tags"),
         ),
         ollama=OllamaConfig(
             url=str(ollama.get("url", "auto")),
-            model=str(ollama.get("model", "qwen3:4b")),
+            model=str(ollama.get("model", "qwen3.5:2b")),
             num_ctx=int(ollama.get("num_ctx", 8192)),
             num_predict=int(ollama.get("num_predict", 320)),
             temperature=float(ollama.get("temperature", 0)),
             timeout_s=float(ollama.get("timeout_s", 900)),
         ),
+        tailor=TailorConfig(
+            model=(str(tailor["model"]).strip() or None) if tailor.get("model") else None,
+            num_predict=int(tailor.get("num_predict", 1400)),
+            min_rewrites=int(tailor.get("min_rewrites", 3)),
+            max_rewrites=int(tailor.get("max_rewrites", 6)),
+        ),
         batch=BatchConfig(
             max_per_run=max_per_run,
             newest_first=bool(batch.get("newest_first", True)),
         ),
-        prefilter=PrefilterConfig(
-            include_untagged=bool(prefilter.get("include_untagged", True)),
+        search=SearchConfig(
+            exclude_min_years=int(search.get("exclude_min_years", 4)),
+            vocabulary_min_listings=int(search.get("vocabulary_min_listings", 5)),
         ),
         online_check=OnlineCheckConfig(
             timeout_s=float(online.get("timeout_s", 4)),
             user_agent=str(online.get("user_agent", "Mozilla/5.0 (compatible; Jobby/0.1)")),
         ),
         api=ApiConfig(
-            host=str(api.get("host", "127.0.0.1")),
+            host=os.environ.get("JOBBY_API_HOST") or str(api.get("host", "127.0.0.1")),
             port=int(api.get("port", 8000)),
-            open_browser=bool(api.get("open_browser", True)),
+            open_browser=_env_bool("JOBBY_OPEN_BROWSER", bool(api.get("open_browser", True))),
         ),
         paths=PathsConfig(
             resumes_dir=_path(paths.get("resumes_dir", "resumes"), root, "paths.resumes_dir"),
@@ -186,31 +240,91 @@ def load_config(path: str | Path | None = None) -> Config:
         config_path=config_path,
         project_dir=root,
     )
-    return cfg
+    sample = sample or os.environ.get("JOBBY_SAMPLE", "").strip() or None
+    return apply_sample(cfg, sample) if sample else cfg
 
 
-def read_criteria(cfg: Config) -> str:
-    """Render criteria.yaml into prompt-ready text."""
-    if not cfg.resume.criteria.is_file():
-        raise ConfigError(f"criteria file not found: {cfg.resume.criteria}")
-    raw = yaml.safe_load(cfg.resume.criteria.read_text(encoding="utf-8")) or {}
+def available_samples(project_dir: Path) -> list[str]:
+    folder = project_dir / "samples"
+    if not folder.is_dir():
+        return []
+    return sorted(p.name for p in folder.iterdir() if (p / "resume.docx").is_file())
+
+
+def apply_sample(cfg: Config, name: str) -> Config:
+    """Run as a fictional sample candidate from samples/<name>/ (demo mode).
+
+    The candidate's resume, technologies and criteria come from the sample
+    folder; listings come from the demo database; results and tailored resumes
+    go to data/demo/<name>/, so a sample never touches your own data.
+
+    The pre-search years cut-off is lifted: the demo has a dozen listings, so
+    each one reaches the determinator and the sample's criteria alone decide.
+    """
+    folder = cfg.project_dir / "samples" / name
+    if not (folder / "resume.docx").is_file():
+        known = ", ".join(available_samples(cfg.project_dir)) or "none found"
+        raise ConfigError(f"unknown sample {name!r}; available: {known}")
+    out = cfg.project_dir / "data" / "demo" / name
+    return replace(
+        cfg,
+        source=replace(cfg.source, mode="fixture", path=cfg.project_dir / "fixtures" / "sample.duckdb"),
+        storage=StorageConfig(sqlite=out / "jobby.sqlite3"),
+        resume=replace(
+            cfg.resume,
+            source_path=folder / "resume.docx",
+            tags=folder / "resume_tags.yaml",
+            criteria=folder / "criteria.yaml",
+        ),
+        search=replace(cfg.search, exclude_min_years=99),
+        paths=replace(cfg.paths, resumes_dir=out / "resumes", bench_dir=out / "bench"),
+    )
+
+
+SENIORITY_LEVELS = ("intern", "junior", "mid", "senior", "lead", "expert", "manager")
+
+
+def _str_tuple(value: Any, what: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        raise ConfigError(f"criteria '{what}' must be a list")
+    return tuple(str(item).strip().lower() for item in value if str(item).strip())
+
+
+def load_criteria(cfg: Config) -> Criteria:
+    """Read config/criteria.yaml (the rules the determinator applies in Python)."""
+    path = cfg.resume.criteria
+    if not path.is_file():
+        raise ConfigError(f"criteria file not found: {path}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
-        raise ConfigError(f"{cfg.resume.criteria}: top level must be a mapping")
-    lines: list[str] = []
-    must = raw.get("must_have") or []
-    if isinstance(must, str):
-        must = [must]
-    if must:
-        lines.append("MUST-HAVE RULES (violating any of them makes the listing not worth applying to):")
-        lines.extend(f"- {str(item).strip()}" for item in must)
-    notes = str(raw.get("notes") or "").strip()
-    if notes:
-        lines.append("")
-        lines.append("ADDITIONAL GUIDANCE:")
-        lines.append(notes)
-    if not lines:
-        raise ConfigError(f"{cfg.resume.criteria}: define at least one must_have rule or notes")
-    return "\n".join(lines)
+        raise ConfigError(f"{path}: top level must be a mapping")
+    seniority = _str_tuple(raw.get("seniority_allowed"), "seniority_allowed")
+    unknown = [level for level in seniority if level not in SENIORITY_LEVELS]
+    if unknown:
+        raise ConfigError(f"{path}: unknown seniority level(s) {unknown}; use {SENIORITY_LEVELS}")
+    modes = _str_tuple(raw.get("work_modes_allowed"), "work_modes_allowed")
+    bad_modes = [mode for mode in modes if mode not in {"remote", "hybrid", "office"}]
+    if bad_modes:
+        raise ConfigError(f"{path}: work_modes_allowed must use remote / hybrid / office")
+    years = raw.get("max_years_experience")
+    missing = raw.get("max_missing_required", 0)
+    try:
+        missing = int(missing)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"{path}: max_missing_required must be an integer") from exc
+    if missing < 0:
+        raise ConfigError(f"{path}: max_missing_required must be >= 0")
+    return Criteria(
+        work_modes_allowed=modes,
+        languages_allowed=_str_tuple(raw.get("languages_allowed"), "languages_allowed"),
+        seniority_allowed=seniority,
+        max_years_experience=None if years is None else int(years),
+        max_missing_required=missing,
+    )
 
 
 def _default_gateway() -> str | None:
@@ -232,11 +346,14 @@ def ollama_candidates(cfg: Config) -> list[str]:
     if explicit and explicit.lower() != "auto":
         return [explicit]
     candidates: list[str] = []
-    env_url = os.environ.get("OLLAMA_URL") or os.environ.get("OLLAMA_HOST")
-    if env_url:
-        if "://" not in env_url:
-            env_url = f"http://{env_url}"
-        candidates.append(env_url.rstrip("/"))
+    env_url = os.environ.get("OLLAMA_URL") or os.environ.get("OLLAMA_HOST") or ""
+    for item in env_url.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "://" not in item:
+            item = f"http://{item}"
+        candidates.append(item.rstrip("/"))
     candidates.append("http://localhost:11434")
     gateway = _default_gateway()
     if gateway:

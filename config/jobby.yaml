@@ -4,7 +4,7 @@
 
 source:
   # "fixture" reads the small demo database; "duckdb" reads the real job database.
-  # The real DB was verified against jobby-plan.md item 7: url and description are
+  # The real DB was verified: url and description are
   # populated on every current row (21,987 listings, 2026-11-15).
   mode: duckdb
   path: ../job_listings.duckdb
@@ -18,12 +18,21 @@ resume:
   source_path: resume/resume.docx
   criteria: config/criteria.yaml
   tag_aliases: config/tag_aliases.yaml
+  # The technologies you know, extracted from the resume once and then edited
+  # by you. Adding a technology here re-decides listings that were rejected
+  # only because it was missing.
+  tags: config/resume_tags.yaml
 
 ollama:
   # Windows Ollama is not visible on localhost from WSL; "auto" probes localhost,
   # OLLAMA_URL from the environment and the WSL default gateway.
   url: auto
-  model: qwen3:4b
+  # Determinator model. qwen3.5:2b (2026-11-18) replaced qwen3:4b: half the
+  # parameters on a CPU-only laptop, 201 languages (Polish included), and its
+  # hybrid linear-attention layers read long listings faster. The extraction
+  # output is constrained by a JSON schema, which keeps a small model on format.
+  # Compare models on your labels: python -m jobby bench --models qwen3.5:2b qwen3:4b
+  model: qwen3.5:2b
   # Explicit context window: Ollama silently truncates without it.
   num_ctx: 8192
   num_predict: 320
@@ -31,14 +40,32 @@ ollama:
   # CPU-only inference is slow; allow long single requests.
   timeout_s: 900
 
+tailor:
+  # Resume tailoring (jobby/tailor/). null = use ollama.model. In the
+  # 2026-11-18 smoke test qwen3:8b proposed better edits than qwen3:4b but
+  # took ~270 s per resume instead of ~90 s.
+  # Pinned to qwen3:4b when the determinator moved to qwen3.5:2b: resume
+  # rewriting is quality-sensitive and runs once per chosen listing, not per listing.
+  model: qwen3:4b
+  # Rewrites need far more output tokens than the determinator's extraction.
+  num_predict: 1400
+  min_rewrites: 3
+  max_rewrites: 6
+
 batch:
   # null = process everything left after the pre-filter. Set later after benchmarking.
   max_per_run: null
+  # Listings are processed in search-score bands; within a band, newest first.
   newest_first: true
 
-prefilter:
-  # Listings with an empty technologies array are still evaluated on their description.
-  include_untagged: true
+search:
+  # Pre-search before the determinator (see jobby/search/). It ranks rather than
+  # filters: a listing is excluded only on strong evidence; unknowns stay in.
+  # Exclude when the description asks for at least this many years.
+  exclude_min_years: 4
+  # Technologies seen in at least this many listings' tags are searched for in
+  # titles and descriptions (fills listings that have no tags).
+  vocabulary_min_listings: 5
 
 online_check:
   timeout_s: 4

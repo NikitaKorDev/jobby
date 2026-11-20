@@ -52,8 +52,15 @@ def chat(
     timeout_s: float = 900,
     think: bool = False,
     json_mode: bool = True,
+    json_schema: dict[str, Any] | None = None,
+    keep_alive: str = "30m",
 ) -> ChatResult:
-    """Send one chat request and return the text plus Ollama's metrics."""
+    """Send one chat request and return the text plus Ollama's metrics.
+
+    ``json_schema`` turns on Ollama's structured output: decoding is
+    constrained to that schema, which keeps small models on format and stops
+    them from spending tokens on anything else.
+    """
     payload: dict[str, Any] = {
         "model": model,
         "messages": [
@@ -62,7 +69,7 @@ def chat(
         ],
         "stream": False,
         "think": think,
-        "keep_alive": "10m",
+        "keep_alive": keep_alive,
         "options": {
             "num_ctx": num_ctx,
             "num_predict": num_predict,
@@ -71,7 +78,9 @@ def chat(
             "seed": 0,
         },
     }
-    if json_mode:
+    if json_schema is not None:
+        payload["format"] = json_schema
+    elif json_mode:
         payload["format"] = "json"
 
     started = time.perf_counter()
