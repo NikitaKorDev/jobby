@@ -16,10 +16,11 @@ from __future__ import annotations
 import argparse
 import sys
 
-from jobby.config import load_config
+from jobby.config import load_config, load_env_file
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     parser = argparse.ArgumentParser(description="Run the Jobby batch, then the web UI.")
     parser.add_argument("--ui-only", action="store_true", help="skip the batch")
     parser.add_argument("--no-bot", action="store_true", help="do not start the Telegram bot")

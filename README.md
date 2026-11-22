@@ -138,17 +138,21 @@ PC; **Mark applied** just moves the listing to the web UI's Applications page.
 ### Setup
 
 1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
-2. Start Jobby with the token in the environment:
+2. Copy `.env.example` to `.env` and put the token there:
 
    ```bash
-   export JOBBY_TELEGRAM_TOKEN="123456:ABC-DEF..."
+   cp .env.example .env
+   $EDITOR .env          # set JOBBY_TELEGRAM_TOKEN
    python main.py
    ```
 
 3. The allowlist starts empty, which means nobody can use the bot. Message the
    bot once (`/start`); it replies with your Telegram ID. Put that ID in
-   `JOBBY_TELEGRAM_ALLOWED_IDS` (comma-separated) or in
+   `JOBBY_TELEGRAM_ALLOWED_IDS` in `.env` (comma-separated) or in
    `telegram.allowed_user_ids` in `config/jobby.yaml`, then restart.
+
+`python main.py` and `python -m jobby` load `.env` automatically. It is
+gitignored, and real environment variables override it.
 
 The bot starts together with the API by default. To keep it off, use
 `python main.py --no-bot`, `python -m jobby serve --no-bot`, or set
@@ -187,6 +191,21 @@ cd web && npm ci && npm run build && cd ..
 
 Put your resume at `resume/resume.docx`, or set `resume.source_path` in
 `config/jobby.yaml` to its location.
+
+### Local settings (`.env`)
+
+Secrets and machine-specific overrides belong in `.env`, not in git or in a
+shell session:
+
+```bash
+cp .env.example .env
+$EDITOR .env
+```
+
+The entry points (`python main.py` and `python -m jobby`) load it automatically.
+Real environment variables take precedence, so a one-off
+`JOBBY_TELEGRAM_TOKEN=... python main.py` still wins. `.env` is gitignored;
+`.env.example` is the committed template.
 
 ### Listings source
 
@@ -240,7 +259,8 @@ Environment variables override the config, mainly for containers:
 `OLLAMA_URL`, which accepts a comma-separated list of addresses to try in
 order. The Telegram bot reads `JOBBY_TELEGRAM_TOKEN` (or
 `TELEGRAM_BOT_TOKEN`), `JOBBY_TELEGRAM_ALLOWED_IDS` and
-`JOBBY_TELEGRAM_ENABLED` (`0` or `1`).
+`JOBBY_TELEGRAM_ENABLED` (`0` or `1`). Put local values in `.env` instead of
+exporting them each time; see [Local settings](#local-settings-env).
 
 ## Configuration
 

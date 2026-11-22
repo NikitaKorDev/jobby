@@ -12,6 +12,10 @@ Environment overrides, for containers and one-off runs:
   JOBBY_TELEGRAM_TOKEN     bot token from @BotFather (also TELEGRAM_BOT_TOKEN)
   JOBBY_TELEGRAM_ALLOWED_IDS  comma-separated Telegram user IDs (overrides the config)
   JOBBY_TELEGRAM_ENABLED   start the bot with the API (0/1)
+
+A gitignored ``.env`` file in the project folder is loaded by the entry points
+(``main.py`` and ``python -m jobby``) before this module reads the environment.
+Real environment variables take precedence over the file.
 """
 
 from __future__ import annotations
@@ -27,10 +31,47 @@ import yaml
 PACKAGE_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = PACKAGE_DIR.parent
 DEFAULT_CONFIG_PATH = PROJECT_DIR / "config" / "jobby.yaml"
+DEFAULT_ENV_PATH = PROJECT_DIR / ".env"
 
 
 class ConfigError(RuntimeError):
     """Raised when configuration is missing or invalid."""
+
+
+def load_env_file(path: str | Path | None = None) -> Path | None:
+    """Load ``KEY=VALUE`` lines from a .env file into ``os.environ``.
+
+    The entry points call this before ``load_config``. Real environment
+    variables win, so a one-off ``JOBBY_TELEGRAM_TOKEN=... python main.py``
+    still overrides the file. Returns the file that was read, or ``None`` when
+    it does not exist.
+    """
+    env_path = Path(path).expanduser() if path else DEFAULT_ENV_PATH
+    if not env_path.is_file():
+        return None
+
+    for raw in env_path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if not key or key[0].isdigit() or not key.replace("_", "").isalnum():
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        else:
+            # An unquoted " # comment" is not part of the value.
+            comment = value.find(" #")
+            if comment != -1:
+                value = value[:comment].rstrip()
+        os.environ.setdefault(key, value)
+    return env_path
 
 
 @dataclass(frozen=True)

@@ -15,7 +15,7 @@ import argparse
 import sys
 from collections import Counter
 
-from .config import load_config
+from .config import load_config, load_env_file
 
 
 def _cmd_run(cfg, args) -> int:
@@ -134,6 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    load_env_file()
     args = build_parser().parse_args(argv)
     cfg = load_config(args.config, sample=args.sample)
     return args.func(cfg, args)

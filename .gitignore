@@ -23,6 +23,11 @@ web/dist/
 # Personal design notes
 jobby-plan.md
 
+# Local secrets and machine-specific settings (see .env.example)
+.env
+.env.*
+!.env.example
+
 # Tiny-extractor experiment: venv, datasets, models, predictions
 .venv-exp/
 experiments/tiny_extractor/out/
