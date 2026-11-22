@@ -91,6 +91,7 @@ def create_app(
     store: Store,
     *,
     start_worker: bool = True,
+    start_bot: bool = True,
     online_check: OnlineCheck | None = None,
     tailor_fn: TailorFn | None = None,
     dist_dir: str | Path | None = None,
@@ -110,9 +111,29 @@ def create_app(
             log.info("re-queued %d resume(s) left generating by the previous run", recovered)
         if start_worker:
             worker.start()
+
+        bot_runner = None
+        if start_bot and cfg.telegram.enabled:
+            if cfg.telegram.token:
+                try:
+                    from ..bot import BotRunner
+
+                    bot_runner = BotRunner(cfg)
+                    await bot_runner.start()
+                    app.state.bot_runner = bot_runner
+                except Exception:  # noqa: BLE001 - the web UI must still start
+                    log.exception("could not start the Telegram bot; continuing without it")
+                    bot_runner = None
+            else:
+                log.info(
+                    "Telegram bot is enabled but JOBBY_TELEGRAM_TOKEN is not set; "
+                    "the web UI is running without phone control"
+                )
         try:
             yield
         finally:
+            if bot_runner is not None:
+                await bot_runner.stop()
             worker.stop()
 
     app = FastAPI(title="Jobby", lifespan=lifespan)

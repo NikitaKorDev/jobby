@@ -22,7 +22,15 @@ from jobby.config import load_config  # noqa: E402
 @pytest.fixture(autouse=True)
 def _no_jobby_env(monkeypatch):
     """Tests must not pick up demo or container settings from the shell."""
-    for name in ("JOBBY_SAMPLE", "JOBBY_API_HOST", "JOBBY_OPEN_BROWSER"):
+    for name in (
+        "JOBBY_SAMPLE",
+        "JOBBY_API_HOST",
+        "JOBBY_OPEN_BROWSER",
+        "JOBBY_TELEGRAM_TOKEN",
+        "JOBBY_TELEGRAM_ALLOWED_IDS",
+        "JOBBY_TELEGRAM_ENABLED",
+        "TELEGRAM_BOT_TOKEN",
+    ):
         monkeypatch.delenv(name, raising=False)
 from jobby.data.store import Store  # noqa: E402
 

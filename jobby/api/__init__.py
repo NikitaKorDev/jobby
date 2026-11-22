@@ -15,17 +15,24 @@ __all__ = ["create_app", "serve"]
 log = logging.getLogger("jobby.api")
 
 
-def serve(cfg: Config, *, open_browser: bool | None = None, log_level: str = "info") -> None:
+def serve(
+    cfg: Config,
+    *,
+    open_browser: bool | None = None,
+    log_level: str = "info",
+    start_bot: bool = True,
+) -> None:
     """Open the SQLite store, build the app and run uvicorn on cfg.api.host:port.
 
-    Blocks until Ctrl+C. The resume worker runs inside the same process.
+    Blocks until Ctrl+C. The resume worker and (when a token is configured) the
+    Telegram bot run inside the same process.
     """
     import uvicorn
 
     cfg.paths.resumes_dir.mkdir(parents=True, exist_ok=True)
     store = Store(cfg.storage.sqlite)
     try:
-        app = create_app(cfg, store)
+        app = create_app(cfg, store, start_bot=start_bot)
         url = f"http://{cfg.api.host}:{cfg.api.port}/"
         if cfg.api.open_browser if open_browser is None else open_browser:
             def _open() -> None:

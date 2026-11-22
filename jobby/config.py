@@ -5,10 +5,13 @@ project folder (the one that contains config/). Nothing is hard-coded here
 beyond the defaults required to read that file.
 
 Environment overrides, for containers and one-off runs:
-  JOBBY_SAMPLE        run as a sample candidate (see apply_sample)
-  JOBBY_API_HOST      api.host (a container needs 0.0.0.0)
-  JOBBY_OPEN_BROWSER  api.open_browser (0/1)
-  OLLAMA_URL          Ollama base URL(s) to try first, comma-separated
+  JOBBY_SAMPLE             run as a sample candidate (see apply_sample)
+  JOBBY_API_HOST           api.host (a container needs 0.0.0.0)
+  JOBBY_OPEN_BROWSER       api.open_browser (0/1)
+  OLLAMA_URL               Ollama base URL(s) to try first, comma-separated
+  JOBBY_TELEGRAM_TOKEN     bot token from @BotFather (also TELEGRAM_BOT_TOKEN)
+  JOBBY_TELEGRAM_ALLOWED_IDS  comma-separated Telegram user IDs (overrides the config)
+  JOBBY_TELEGRAM_ENABLED   start the bot with the API (0/1)
 """
 
 from __future__ import annotations
@@ -125,6 +128,18 @@ class PathsConfig:
 
 
 @dataclass(frozen=True)
+class TelegramConfig:
+    # The bot starts with the API when enabled and a token is present.
+    enabled: bool
+    token: str | None
+    # Telegram user IDs allowed to use the bot. Empty means nobody.
+    allowed_user_ids: tuple[int, ...]
+    # Jobby HTTP API the bot talks to (defaults to the local api.port).
+    api_url: str
+    poll_timeout_s: float
+
+
+@dataclass(frozen=True)
 class Config:
     source: SourceConfig
     storage: StorageConfig
@@ -136,6 +151,7 @@ class Config:
     determinator: DeterminatorConfig
     online_check: OnlineCheckConfig
     api: ApiConfig
+    telegram: TelegramConfig
     paths: PathsConfig
     config_path: Path
     project_dir: Path
@@ -162,6 +178,25 @@ def _env_bool(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _telegram_ids(value: Any, what: str) -> tuple[int, ...]:
+    """Parse a YAML list or a comma/space separated string of Telegram user IDs."""
+    if value is None or value == "":
+        return ()
+    if isinstance(value, (str, int)):
+        value = [value]
+    if not isinstance(value, (list, tuple, set)):
+        raise ConfigError(f"{what} must be a list of Telegram user IDs")
+
+    ids: list[int] = []
+    for item in value:
+        for part in str(item).replace(",", " ").split():
+            try:
+                ids.append(int(part))
+            except ValueError as exc:
+                raise ConfigError(f"{what}: {part!r} is not a Telegram user ID") from exc
+    return tuple(dict.fromkeys(ids))
+
+
 def load_config(path: str | Path | None = None, *, sample: str | None = None) -> Config:
     """Read jobby.yaml; ``sample`` (or JOBBY_SAMPLE) switches to a sample candidate."""
     config_path = Path(path).expanduser().resolve() if path else DEFAULT_CONFIG_PATH
@@ -182,6 +217,7 @@ def load_config(path: str | Path | None = None, *, sample: str | None = None) ->
     determinator = _section(raw, "determinator")
     online = _section(raw, "online_check")
     api = _section(raw, "api")
+    telegram = _section(raw, "telegram")
     paths = _section(raw, "paths")
 
     tech_extractor = str(determinator.get("tech_extractor", "llm")).strip().lower()
@@ -197,6 +233,25 @@ def load_config(path: str | Path | None = None, *, sample: str | None = None) ->
         max_per_run = int(max_per_run)
         if max_per_run <= 0:
             raise ConfigError("batch.max_per_run must be a positive integer or null")
+
+    api_host = os.environ.get("JOBBY_API_HOST") or str(api.get("host", "127.0.0.1"))
+    api_port = int(api.get("port", 8000))
+    telegram_token = (
+        os.environ.get("JOBBY_TELEGRAM_TOKEN")
+        or os.environ.get("TELEGRAM_BOT_TOKEN")
+        or str(telegram.get("token") or "")
+    ).strip() or None
+    telegram_allowed = _telegram_ids(
+        os.environ.get("JOBBY_TELEGRAM_ALLOWED_IDS")
+        if os.environ.get("JOBBY_TELEGRAM_ALLOWED_IDS")
+        else telegram.get("allowed_user_ids"),
+        "telegram.allowed_user_ids",
+    )
+    # The bot always talks to the API over loopback, even when the API binds 0.0.0.0.
+    loopback = "127.0.0.1" if api_host in {"", "0.0.0.0", "::"} else api_host
+    telegram_api_url = str(
+        telegram.get("api_url") or f"http://{loopback}:{api_port}/api"
+    ).rstrip("/")
 
     cfg = Config(
         source=SourceConfig(
@@ -248,9 +303,16 @@ def load_config(path: str | Path | None = None, *, sample: str | None = None) ->
             user_agent=str(online.get("user_agent", "Mozilla/5.0 (compatible; Jobby/0.1)")),
         ),
         api=ApiConfig(
-            host=os.environ.get("JOBBY_API_HOST") or str(api.get("host", "127.0.0.1")),
-            port=int(api.get("port", 8000)),
+            host=api_host,
+            port=api_port,
             open_browser=_env_bool("JOBBY_OPEN_BROWSER", bool(api.get("open_browser", True))),
+        ),
+        telegram=TelegramConfig(
+            enabled=_env_bool("JOBBY_TELEGRAM_ENABLED", bool(telegram.get("enabled", True))),
+            token=telegram_token,
+            allowed_user_ids=telegram_allowed,
+            api_url=telegram_api_url,
+            poll_timeout_s=float(telegram.get("poll_timeout_s", 30)),
         ),
         paths=PathsConfig(
             resumes_dir=_path(paths.get("resumes_dir", "resumes"), root, "paths.resumes_dir"),

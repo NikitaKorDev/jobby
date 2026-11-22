@@ -1,7 +1,8 @@
 """Command line: python -m jobby <command>.
 
   run      rank all listings and evaluate the next ones (Ctrl+C stops safely)
-  serve    start the web UI and API
+  serve    start the web UI, API and Telegram bot
+  bot      start only the Telegram bot (the API must already be running)
   search   show what the pre-search would do (no model calls)
   tags     show or refresh the resume technologies (config/resume_tags.yaml)
   label    label real listings yes/no for the benchmark
@@ -31,7 +32,14 @@ def _cmd_run(cfg, args) -> int:
 def _cmd_serve(cfg, args) -> int:
     from .api import serve
 
-    serve(cfg)
+    serve(cfg, start_bot=not args.no_bot)
+    return 0
+
+
+def _cmd_bot(cfg, args) -> int:
+    from .bot import run_bot
+
+    run_bot(cfg)
     return 0
 
 
@@ -99,8 +107,12 @@ def build_parser() -> argparse.ArgumentParser:
                    help="evaluate only listings whose board gives no technology lists")
     p.set_defaults(func=_cmd_run)
 
-    p = sub.add_parser("serve", help="start the web UI")
+    p = sub.add_parser("serve", help="start the web UI, API and Telegram bot")
+    p.add_argument("--no-bot", action="store_true", help="do not start the Telegram bot")
     p.set_defaults(func=_cmd_serve)
+
+    p = sub.add_parser("bot", help="start only the Telegram bot (API must be running)")
+    p.set_defaults(func=_cmd_bot)
 
     p = sub.add_parser("search", help="show the pre-search result")
     p.add_argument("--top", type=int, default=30)

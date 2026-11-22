@@ -120,6 +120,45 @@ A small Vite + React app served by the FastAPI backend at
 See [`web/README.md`](web/README.md) for frontend development, including a
 dependency-free mock API.
 
+## Telegram bot
+
+Jobby also has an [aiogram](https://aiogram.dev) bot, so you can triage
+listings from your phone. It is a remote control for the first two web pages,
+not a separate application: it calls the same local `/api` as the web UI, so
+the SQLite store and the resume worker still live on your PC.
+
+| Page | What it does |
+|---|---|
+| **Review** | One listing at a time, best fit first. **Generate resume** queues a tailored DOCX; **Decline** deletes it. The listing link is in every message. |
+| **Resumes** | One queue item at a time. Download the finished DOCX, open the listing, then **Mark applied**. Failed entries can be retried. |
+
+There is intentionally no Applications page in the bot. Outcomes stay on your
+PC; **Mark applied** just moves the listing to the web UI's Applications page.
+
+### Setup
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. Start Jobby with the token in the environment:
+
+   ```bash
+   export JOBBY_TELEGRAM_TOKEN="123456:ABC-DEF..."
+   python main.py
+   ```
+
+3. The allowlist starts empty, which means nobody can use the bot. Message the
+   bot once (`/start`); it replies with your Telegram ID. Put that ID in
+   `JOBBY_TELEGRAM_ALLOWED_IDS` (comma-separated) or in
+   `telegram.allowed_user_ids` in `config/jobby.yaml`, then restart.
+
+The bot starts together with the API by default. To keep it off, use
+`python main.py --no-bot`, `python -m jobby serve --no-bot`, or set
+`JOBBY_TELEGRAM_ENABLED=0`. To run only the bot against an API that is already
+running, use `python -m jobby bot`.
+
+Only the listed Telegram user IDs are answered. Keep the token secret: anyone
+who has it can impersonate the bot, though they still cannot get past the
+allowlist.
+
 ## Requirements
 
 - Python 3.14 (the version Jobby is developed and tested on)
@@ -174,8 +213,9 @@ to skip the search.
 ## Usage
 
 ```bash
-python main.py              # evaluate new listings, then open the web UI
+python main.py              # evaluate new listings, then open the web UI and bot
 python main.py --ui-only    # open the web UI only
+python main.py --no-bot     # open the web UI without the Telegram bot
 python main.py --limit 50   # evaluate at most 50 listings, then open the UI
 ```
 
@@ -184,7 +224,8 @@ The `python -m jobby` command gives finer control:
 | Command | Purpose |
 |---|---|
 | `run [--limit N] [--dry-run] [--redecide] [--model M]` | Rank and evaluate listings. `--dry-run` only reports what would be evaluated. `--redecide` re-applies the criteria to stored results without the model. |
-| `serve` | Start the web UI and API. |
+| `serve [--no-bot]` | Start the web UI, API and Telegram bot. `--no-bot` leaves the bot off. |
+| `bot` | Start only the Telegram bot. The API must already be running. |
 | `search [--top N]` | Show the pre-search summary and the top-ranked listings. |
 | `tags [--refresh]` | Show the technologies Jobby thinks you know. `--refresh` re-extracts them from the resume and overwrites your edits. |
 | `label [--count N] [--seed S]` | Label real listings yes or no, for benchmarking. |
@@ -197,7 +238,9 @@ Every command takes `--config PATH` to use a different `jobby.yaml`, and
 Environment variables override the config, mainly for containers:
 `JOBBY_SAMPLE`, `JOBBY_API_HOST`, `JOBBY_OPEN_BROWSER` (`0` or `1`), and
 `OLLAMA_URL`, which accepts a comma-separated list of addresses to try in
-order.
+order. The Telegram bot reads `JOBBY_TELEGRAM_TOKEN` (or
+`TELEGRAM_BOT_TOKEN`), `JOBBY_TELEGRAM_ALLOWED_IDS` and
+`JOBBY_TELEGRAM_ENABLED` (`0` or `1`).
 
 ## Configuration
 
@@ -205,7 +248,7 @@ Everything that can be tuned is in `config/`. Nothing is hard-coded.
 
 | File | Contents |
 |---|---|
-| `jobby.yaml` | Data source, models, context window, batch size, search thresholds, API host and port, paths. |
+| `jobby.yaml` | Data source, models, context window, batch size, search thresholds, API host and port, Telegram bot settings, paths. |
 | `criteria.yaml` | Your rules: allowed work modes, languages, seniority levels, maximum years of experience, how many required technologies may be missing. |
 | `tag_aliases.yaml` | Maps technology name variants to one name (`js` → `javascript`), plus terms that never count as a skill match. |
 | `resume_tags.yaml` | Technologies you know. Extracted from your resume on the first run, then edited by hand. Gitignored. |
@@ -275,6 +318,7 @@ jobby/
 │   ├── determinator/    extraction, rules, batch runner, resume tags
 │   ├── tailor/          DOCX editing, guard, background worker
 │   ├── api/             FastAPI backend
+│   ├── bot/             aiogram Telegram bot (a client of the API)
 │   ├── data/            DuckDB reader, SQLite store
 │   ├── online.py        "is this offer still up?" per board
 │   ├── bench.py         labeling and model benchmark

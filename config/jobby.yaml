@@ -89,6 +89,18 @@ api:
   port: 8000
   open_browser: true
 
+telegram:
+  # The bot starts together with the API when JOBBY_TELEGRAM_TOKEN is set.
+  # Use --no-bot (serve) or JOBBY_TELEGRAM_ENABLED=0 to keep it off.
+  enabled: true
+  # Telegram user IDs allowed to use the bot. Empty means nobody: message the
+  # bot once (for example /start) and it replies with your ID. Then put that ID
+  # here or in JOBBY_TELEGRAM_ALLOWED_IDS and restart.
+  allowed_user_ids: []
+  # The bot talks to the local HTTP API. Defaults to http://127.0.0.1:<api.port>/api.
+  # api_url: http://127.0.0.1:8000/api
+  poll_timeout_s: 30
+
 paths:
   resumes_dir: resumes
   bench_dir: bench
