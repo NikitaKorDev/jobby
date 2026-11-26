@@ -105,7 +105,9 @@ flowchart LR
    score used for ranking (it isn't a probability).
 5. **Review and apply.** In the web UI you go through the "worth it"
    listings. **Apply** first checks the offer is still online, then queues a
-   tailored resume.
+   tailored resume. justjoin.it, No Fluff Jobs, Bulldogjob and OLX have their
+   own checks; other boards get a generic one that looks at the HTTP status,
+   redirects and the posting's expiry date, so it can miss a closed offer.
 6. **Tailoring** (`jobby/tailor/`). A background worker copies your DOCX, asks
    the model for a plan of edits, drops every edit the guard rejects, and
    applies the rest with the original formatting kept.
@@ -275,7 +277,9 @@ exporting them each time; see [Local settings](#local-settings-env).
 
 ## Configuration
 
-Everything that can be tuned is in `config/`. Nothing is hard-coded.
+The main settings and rules are in `config/`. Some logic lives only in the
+code, such as the fit score weights (`jobby/determinator/decide.py`) and the
+online checks (`jobby/online.py`).
 
 | File | Contents |
 |---|---|
@@ -308,8 +312,8 @@ contain verdicts about your resume).
 ## Tech model
 
 Boards like bulldog and olx publish no technology lists, so the LLM used to
-read them from the description (~20 s per listing). A 2 MB logistic
-regression trained on justjoin and nofluff listings, whose boards do publish
+read them from the description (~20 s per listing). A small logistic
+regression (a few MB) trained on justjoin and nofluff listings, whose boards do publish
 required and nice-to-have lists, does the same job in ~15 ms. On held-out
 companies it matched qwen3.5:2b (required-technology F1 0.466 vs 0.460).
 Details: `experiments/tiny_extractor/README.md`.
