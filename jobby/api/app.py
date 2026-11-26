@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..config import Config
-from ..data.store import PROCESSED, Store
+from ..data.store import PROCESSED, ListingFilter, Store
 from ..online import GONE, INCONCLUSIVE, check_online
 from ..tailor.worker import ResumeWorker, TailorFn, make_tailor_fn
 
@@ -34,8 +34,11 @@ OnlineCheck = Callable[[str], "tuple[str, str]"]
 
 LISTING_FIELDS = (
     "job_id", "title", "company", "board", "url", "city", "work_mode", "seniority",
-    "chance", "reasoning", "role_summary", "missing_required", "processed_at",
+    "chance", "reasoning", "role_summary", "missing_required", "processed_at", "date_posted",
 )
+# Filter values the Review page sends; "unknown" means not stated (store.UNKNOWN).
+WorkModeFilter = Literal["remote", "hybrid", "office", "unknown"]
+SeniorityFilter = Literal["intern", "junior", "mid", "senior", "lead", "expert", "manager", "unknown"]
 QUEUE_FIELDS = ("job_id", "status", "company", "title", "url", "file_name", "error", "attempts", "updated_at")
 APPLICATION_FIELDS = ("job_id", "company", "title", "url", "file_name", "applied_at", "outcome", "outcome_at")
 
@@ -52,9 +55,10 @@ def _file_name(path: Any) -> str | None:
     return Path(str(path)).name if path else None
 
 
-def _listing(row: dict[str, Any]) -> dict[str, Any]:
+def _listing(row: dict[str, Any], cfg: Config) -> dict[str, Any]:
     item = {key: row.get(key) for key in LISTING_FIELDS}
     item["missing_required"] = list(row.get("missing_required") or [])
+    item["origin"] = cfg.search.origin(row.get("board"))
     return item
 
 
@@ -166,10 +170,31 @@ def create_app(
     def listings(
         limit: int = Query(50, ge=1, le=MAX_PAGE_SIZE),
         offset: int = Query(0, ge=0),
+        origin: Literal["foreign", "polish"] | None = None,
+        board: list[str] | None = Query(None),
+        work_mode: WorkModeFilter | None = None,
+        seniority: SeniorityFilter | None = None,
+        q: str | None = Query(None, max_length=200),
+        min_chance: int | None = Query(None, ge=0, le=100),
+        sort: Literal["fit", "newest"] = "fit",
     ) -> dict[str, Any]:
-        rows = store.worth_it_listings(limit=limit, offset=offset)
-        total = store.counts()["worth_it_yes"]  # same set: worth_it = yes and status processed
-        return {"items": [_listing(row) for row in rows], "total": total}
+        filters = ListingFilter(
+            origin=origin,
+            polish_boards=cfg.search.polish_boards,
+            boards=tuple(name for name in board or () if name.strip()),
+            work_mode=work_mode,
+            seniority=seniority,
+            query=q,
+            min_chance=min_chance,
+        )
+        rows = store.worth_it_listings(limit=limit, offset=offset, filters=filters, sort=sort)
+        # total counts the filtered set (worth_it = yes and status processed).
+        return {"items": [_listing(row, cfg) for row in rows], "total": store.count_worth_it(filters)}
+
+    @app.get("/api/listings/facets")
+    def listing_facets() -> dict[str, Any]:
+        """What the Review page can filter by, with counts over all listings to review."""
+        return store.worth_it_facets(cfg.search.polish_boards)
 
     @app.post("/api/listings/{job_id:path}/reject")
     def reject(job_id: str) -> dict[str, Any]:

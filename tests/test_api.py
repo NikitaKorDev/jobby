@@ -83,12 +83,73 @@ def test_listings_sorted_filtered_paginated(client, store):
     item = body["items"][0]
     assert set(item) == {
         "job_id", "title", "company", "board", "url", "city", "work_mode", "seniority",
-        "chance", "reasoning", "role_summary", "missing_required", "processed_at",
+        "chance", "reasoning", "role_summary", "missing_required", "processed_at", "date_posted", "origin",
     }
     assert item["missing_required"] == [] and item["city"] == "Warszawa" and item["chance"] == 90
+    assert item["origin"] == "polish"
 
     page = client.get("/api/listings?limit=1&offset=1").json()
     assert [item["job_id"] for item in page["items"]] == ["mid"] and page["total"] == 3
+
+
+def _seed_mixed(store):
+    seed_result(store, "jj", chance=60, board="justjoin", date_posted="2026-11-20")
+    seed_result(store, "hl", chance=80, board="himalayas", city=None, title="Backend Engineer",
+                company="Globex", date_posted="2026-11-22", seniority="mid")
+    seed_result(store, "wf", chance=50, board="wellfound", work_mode=None, seniority="junior, mid",
+                company="Initech", role_summary="Kubernetes platform work", date_posted=None)
+    seed_result(store, "nf", chance=70, board="nofluff", work_mode="hybrid", seniority=None,
+                date_posted="2026-11-23")
+    seed_result(store, "gone", chance=99, board="himalayas", worth_it="no")
+
+
+def _ids(client, query: str) -> list[str]:
+    body = client.get(f"/api/listings?{query}").json()
+    assert body["total"] == len(body["items"])
+    return [item["job_id"] for item in body["items"]]
+
+
+def test_listings_filter_by_origin(client, store):
+    _seed_mixed(store)
+    assert _ids(client, "origin=foreign") == ["hl", "wf"]
+    assert _ids(client, "origin=polish") == ["nf", "jj"]
+    items = client.get("/api/listings?origin=foreign").json()["items"]
+    assert {item["origin"] for item in items} == {"foreign"}
+
+
+def test_listings_filters_combine(client, store):
+    _seed_mixed(store)
+    assert _ids(client, "board=himalayas&board=nofluff") == ["hl", "nf"]
+    assert _ids(client, "work_mode=hybrid") == ["nf"]
+    assert _ids(client, "work_mode=unknown") == ["wf"]
+    assert _ids(client, "seniority=mid") == ["hl", "wf"]  # "junior, mid" matches mid
+    assert _ids(client, "seniority=unknown") == ["nf"]
+    assert _ids(client, "q=globex") == ["hl"]
+    assert _ids(client, "q=KUBERNETES") == ["wf"]  # role summary, any case
+    assert _ids(client, "q=100%25") == []  # % is literal, not a wildcard
+    assert _ids(client, "min_chance=65") == ["hl", "nf"]
+    assert _ids(client, "origin=foreign&seniority=junior") == ["wf"]
+
+
+def test_listings_sort_newest(client, store):
+    _seed_mixed(store)
+    # newest posting first, undated last
+    assert _ids(client, "sort=newest") == ["nf", "hl", "jj", "wf"]
+    assert client.get("/api/listings?sort=oldest").status_code == 422
+    assert client.get("/api/listings?origin=mars").status_code == 422
+
+
+def test_listing_facets(client, store):
+    _seed_mixed(store)
+    body = client.get("/api/listings/facets").json()
+    assert body["total"] == 4
+    assert body["origin"] == {"foreign": 2, "polish": 2}
+    assert {(b["board"], b["origin"], b["count"]) for b in body["boards"]} == {
+        ("himalayas", "foreign", 1), ("wellfound", "foreign", 1),
+        ("justjoin", "polish", 1), ("nofluff", "polish", 1),
+    }
+    assert body["work_modes"] == {"remote": 2, "hybrid": 1, "unknown": 1}
+    assert body["seniority"] == {"junior": 2, "mid": 2, "unknown": 1}
 
 
 def test_listings_rejects_bad_paging(client):

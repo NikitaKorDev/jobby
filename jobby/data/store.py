@@ -15,7 +15,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections import Counter
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Sequence
@@ -133,6 +135,75 @@ _RESULT_COLUMNS_V2 = {
 
 # Display/extraction fields save_result() accepts as optional keyword arguments.
 OPTIONAL_RESULT_FIELDS = tuple(_RESULT_COLUMNS_V2)
+
+# Review-page filter values for a missing work mode / seniority.
+UNKNOWN = "unknown"
+LISTING_SORTS = ("fit", "newest")
+_SORT_SQL = {
+    "fit": "r.chance desc, r.processed_at asc, r.job_id",
+    "newest": "r.date_posted is null, r.date_posted desc, r.chance desc, r.job_id",
+}
+
+
+@dataclass(frozen=True)
+class ListingFilter:
+    """Filters for the worth-it listings (the web UI's Review page).
+
+    ``origin`` is 'foreign' or 'polish', decided by ``polish_boards`` exactly
+    like config.SearchConfig.origin: a known board outside the list is foreign.
+    ``work_mode`` / ``seniority`` take a value or 'unknown' (not stated).
+    ``query`` matches title, company and role summary, case-insensitively.
+    """
+
+    origin: str | None = None
+    polish_boards: tuple[str, ...] = ()
+    boards: tuple[str, ...] = ()
+    work_mode: str | None = None
+    seniority: str | None = None
+    query: str | None = None
+    min_chance: int | None = None
+
+    def sql(self) -> tuple[str, list[Any]]:
+        """(" and ..." clauses, params) over listing_results aliased as r."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if self.origin in ("foreign", "polish"):
+            board = "lower(trim(coalesce(r.board, '')))"
+            marks = ",".join("?" for _ in self.polish_boards)
+            in_polish = f"{board} in ({marks})" if marks else "0"
+            if self.origin == "foreign":
+                clauses.append(f"{board} <> '' and not {in_polish}")
+            else:
+                clauses.append(f"({board} = '' or {in_polish})")
+            params.extend(name.lower() for name in self.polish_boards)
+        if self.boards:
+            clauses.append(f"lower(r.board) in ({','.join('?' for _ in self.boards)})")
+            params.extend(name.lower() for name in self.boards)
+        if self.work_mode:
+            if self.work_mode == UNKNOWN:
+                clauses.append("coalesce(r.work_mode, '') = ''")
+            else:
+                clauses.append("lower(r.work_mode) = ?")
+                params.append(self.work_mode.lower())
+        if self.seniority:
+            if self.seniority == UNKNOWN:
+                clauses.append("coalesce(r.seniority, '') = ''")
+            else:
+                # Stored as one level or a list ("junior, mid").
+                clauses.append("(',' || replace(lower(r.seniority), ' ', '') || ',') like ?")
+                params.append(f"%,{self.seniority.lower()},%")
+        if self.query and self.query.strip():
+            needle = "%" + self.query.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            clauses.append(
+                "(lower(coalesce(r.title, '')) like ? escape '\\' "
+                "or lower(coalesce(r.company, '')) like ? escape '\\' "
+                "or lower(coalesce(r.role_summary, '')) like ? escape '\\')"
+            )
+            params.extend([needle, needle, needle])
+        if self.min_chance is not None:
+            clauses.append("r.chance >= ?")
+            params.append(int(self.min_chance))
+        return "".join(f" and {clause}" for clause in clauses), params
 
 
 def utcnow() -> str:
@@ -354,17 +425,71 @@ class Store:
         )
         return self._result_dict(row) if row else None
 
-    def worth_it_listings(self, *, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
+    def worth_it_listings(
+        self,
+        *,
+        limit: int | None = None,
+        offset: int = 0,
+        filters: ListingFilter | None = None,
+        sort: str = "fit",
+    ) -> list[dict[str, Any]]:
+        if sort not in _SORT_SQL:
+            raise ValueError(f"sort must be one of {LISTING_SORTS}")
+        where, extra = (filters or ListingFilter()).sql()
         sql = (
             "select r.*, s.status from listing_results r join listing_state s using(job_id) "
-            "where r.worth_it = 'yes' and s.status = ? "
-            "order by r.chance desc, r.processed_at asc, r.job_id"
+            f"where r.worth_it = 'yes' and s.status = ?{where} "
+            f"order by {_SORT_SQL[sort]}"
         )
-        params: list[Any] = [PROCESSED]
+        params: list[Any] = [PROCESSED, *extra]
         if limit is not None:
             sql += " limit ? offset ?"
             params.extend([int(limit), int(offset)])
         return [self._result_dict(row) for row in self._rows(sql, params)]
+
+    def count_worth_it(self, filters: ListingFilter | None = None) -> int:
+        where, extra = (filters or ListingFilter()).sql()
+        row = self._row(
+            "select count(*) n from listing_results r join listing_state s using(job_id) "
+            f"where r.worth_it = 'yes' and s.status = ?{where}",
+            [PROCESSED, *extra],
+        )
+        return int(row["n"])
+
+    def worth_it_facets(self, polish_boards: Sequence[str]) -> dict[str, Any]:
+        """Counts per origin, board, work mode and seniority over all worth-it listings."""
+        polish = {name.lower() for name in polish_boards}
+        boards: Counter[str] = Counter()
+        modes: Counter[str] = Counter()
+        levels: Counter[str] = Counter()
+        rows = self._rows(
+            "select r.board, r.work_mode, r.seniority from listing_results r "
+            "join listing_state s using(job_id) where r.worth_it = 'yes' and s.status = ?",
+            (PROCESSED,),
+        )
+        for row in rows:
+            boards[(row["board"] or "").strip().lower()] += 1
+            modes[(row["work_mode"] or "").strip().lower() or UNKNOWN] += 1
+            named = [part.strip().lower() for part in (row["seniority"] or "").split(",") if part.strip()]
+            levels.update(named or [UNKNOWN])
+
+        def origin(board: str) -> str:
+            return "foreign" if board and board not in polish else "polish"
+
+        origins = Counter({"foreign": 0, "polish": 0})
+        for board, n in boards.items():
+            origins[origin(board)] += n
+        return {
+            "total": len(rows),
+            "origin": dict(origins),
+            "boards": [
+                {"board": board, "origin": origin(board), "count": n}
+                for board, n in sorted(boards.items(), key=lambda kv: (-kv[1], kv[0]))
+                if board
+            ],
+            "work_modes": dict(modes.most_common()),
+            "seniority": dict(levels.most_common()),
+        }
 
     def all_results(self) -> list[dict[str, Any]]:
         sql = (
