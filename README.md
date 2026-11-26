@@ -4,7 +4,8 @@ Local-first job triage. Jobby reads thousands of job listings, decides which
 ones are worth your time, and prepares a tailored copy of your resume for the
 ones you choose to apply to. The language model runs on your own machine
 through [Ollama](https://ollama.com), so your resume is never sent to a cloud
-API.
+model. The optional [Telegram bot](#telegram-bot) does send data through
+Telegram; see [Privacy](#privacy).
 
 Listings come from
 [job-market-analysis](https://github.com/NikitaKorDev/job-market-analysis),
@@ -50,8 +51,9 @@ at the first listing that needs the model.
 
 ## Principles
 
-- **Local by default.** Inference runs on Ollama, state lives in SQLite, and
-  the only outbound requests are short checks that a listing is still online.
+- **Local by default.** Inference runs on Ollama and state lives in SQLite.
+  Without the Telegram bot, the only requests that leave your machine while
+  Jobby runs are short checks that a listing is still online.
 - **The model extracts, the rules decide.** The model reads a listing and
   reports facts: work mode, required years, languages, seniority,
   technologies. Plain Python then applies your criteria, so every rejection
@@ -137,8 +139,12 @@ the SQLite store and the resume worker still live on your PC.
 | **Review** | One listing at a time, best fit first. **Generate resume** queues a tailored DOCX; **Decline** deletes it. The listing link is in every message. |
 | **Resumes** | One queue item at a time. Download the finished DOCX, open the listing, then **Mark applied**. Failed entries can be retried. |
 
-There is intentionally no Applied page in the bot. Outcomes stay on your
-PC; **Mark applied** just moves the listing to the web UI's Applied page.
+The bot is off until you give it a token. Once it is on, what it shows you
+passes through Telegram's servers, including the tailored resumes you
+download. Bot chats are not end-to-end encrypted.
+
+There is intentionally no Applied page in the bot. The bot never shows
+outcomes; **Mark applied** just moves the listing to the web UI's Applied page.
 
 ### Setup
 
@@ -322,7 +328,17 @@ overrides the setting for one run.
 
 ## Privacy
 
-Your personal data stays on your machine and out of git:
+Jobby keeps your personal data on your machine, with these exceptions:
+
+- **Telegram bot** (only with a token set): listing cards with Jobby's
+  assessment, the resume queue and every tailored DOCX you download go through
+  Telegram. Use `--no-bot` or `JOBBY_TELEGRAM_ENABLED=0` to keep it off.
+- **Remote Ollama:** if `ollama.url`, `OLLAMA_URL` or `OLLAMA_HOST` points to
+  another machine, your resume and the listings are sent there.
+- **Online check:** **Apply** requests the listing's page, so that site sees
+  your IP address.
+
+These paths hold personal data or secrets and are kept out of git:
 
 | Path | Contents |
 |---|---|
@@ -331,6 +347,9 @@ Your personal data stays on your machine and out of git:
 | `data/` | Jobby's SQLite database: results, queue, applications |
 | `bench/` | Benchmark reports |
 | `config/resume_tags.yaml`, `config/labels.yaml` | Your skills and labels |
+| `.env` | Telegram token and allowed user IDs |
+| `models/` | Tech model; its vocabulary includes your resume technologies |
+| `experiments/tiny_extractor/out/` | Experiment datasets and predictions |
 
 ## Project layout
 
@@ -360,8 +379,8 @@ jobby/
 └── tests/
 ```
 
-The Docker image contains no personal data: `.dockerignore` keeps out the
-same files git does.
+`.dockerignore` keeps these paths out of the Docker image too. It is a separate
+list from `.gitignore`, so add any new private file to both.
 
 ## Development
 

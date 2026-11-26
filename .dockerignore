@@ -6,6 +6,15 @@
 /config/resume_tags.yaml
 /config/labels.yaml
 /jobby-plan.md
+# Secrets: the Telegram token and allowed user IDs.
+/.env
+/.env.*
+!/.env.example
+# Its vocabulary includes your resume technologies.
+/models/
+# Experiment venv, datasets and predictions.
+/.venv-exp/
+/experiments/tiny_extractor/out/
 
 # Build output and local environments (the image builds its own).
 /.git/
