@@ -144,6 +144,57 @@ def test_rank_merges_cross_board_duplicates_only_with_similar_descriptions(tmp_p
 
 
 # -- decision ---------------------------------------------------------------------------
+def _order(tmp_path, items, **batch):
+    cfg = _cfg(tmp_path)
+    cfg = dataclasses.replace(cfg, batch=dataclasses.replace(cfg.batch, **batch))
+    return [r.features.job_id for r in rank(items, tags=TAGS, known=KNOWN, criteria=CRITERIA, cfg=cfg)]
+
+
+def _order_items():
+    strong = dict(title="Junior Python Developer", work_mode="remote")  # band A
+    weak = dict(title="Java Developer", technologies=("Java",),  # band D
+                description="Java Spring services. Work mode not stated.")
+    rows = [
+        ("pl-new-weak", "justjoin", "2026-11-23", weak),
+        ("pl-old-strong", "nofluff", "2026-11-01", strong),
+        ("fx-old-strong", "himalayas", "2026-11-01", strong),
+        ("fx-new-weak", "wellfound", "2026-11-22", weak),
+        ("fx-new-strong", "euremotejobs", "2026-11-22", strong),
+        ("fx-undated", "remoteok", None, strong),
+    ]
+    # A different company and description each, so none is a duplicate of another.
+    return [
+        _listing(job_id, kw["title"], board=board, date_posted=day, company=f"Company {job_id}",
+                 **{k: (f"{v} Ref {job_id}." if k == "description" else v) for k, v in kw.items() if k != "title"})
+        for job_id, board, day, kw in rows
+    ]
+
+
+def test_order_foreign_first_then_newest(tmp_path):
+    assert _order(tmp_path, _order_items()) == [
+        "fx-new-strong", "fx-new-weak", "fx-old-strong", "fx-undated",  # foreign: newest day, band within a day
+        "pl-new-weak", "pl-old-strong",
+    ]
+
+
+def test_order_band_first_when_newest_first_is_off(tmp_path):
+    assert _order(tmp_path, _order_items(), newest_first=False) == [
+        "fx-new-strong", "fx-old-strong", "fx-undated", "fx-new-weak",
+        "pl-old-strong", "pl-new-weak",
+    ]
+
+
+def test_order_without_foreign_first(tmp_path):
+    assert _order(tmp_path, _order_items(), foreign_first=False)[:2] == ["pl-new-weak", "fx-new-strong"]
+
+
+def test_origin_follows_polish_boards(tmp_path):
+    search = _cfg(tmp_path).search
+    assert search.origin("justjoin") == "polish" and search.origin("NoFluff") == "polish"
+    assert search.origin("himalayas") == "foreign" and search.origin("workremotely_eu") == "foreign"
+    assert search.origin(None) == "polish"  # unknown board: never jumps the queue
+
+
 def test_decide_rules():
     facts = Facts(title="Junior Python Developer", required_board=["python", "sql"], nice_board=["docker"],
                   levels=["junior"], levels_source="field", work_mode="remote", work_mode_source="field",

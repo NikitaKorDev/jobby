@@ -3,7 +3,8 @@
 1. Load the resume tags; if they gained a technology, re-decide the listings
    that were rejected only because it was missing (no model call).
 2. Rank every current listing (jobby/search) and store the index.
-3. Evaluate the remaining listings in score order: rules first, the model only
+3. Evaluate the remaining listings in search order (foreign boards first, then
+   newest first; see jobby/search/index.order_key): rules first, the model only
    when the rules alone cannot say no. Each result is saved immediately, so
    Ctrl+C loses nothing and the next run continues where this one stopped.
 """
@@ -191,11 +192,17 @@ def run(
             candidates=len(live),
             already_evaluated=len(live) - len([i for i in live if i.features.job_id not in done_ids]),
             todo=len(todo),
+            todo_foreign=sum(1 for item in todo if item.foreign),
         )
+        order = []
+        if cfg.batch.foreign_first:
+            order.append(f"{summary['todo_foreign']} foreign first")
+        order.append("newest first" if cfg.batch.newest_first else "best band first")
         log(
             f"{summary['listings']} listings: {summary['excluded']} excluded, "
             f"{summary['duplicates']} duplicates, {summary['candidates']} candidates, "
-            f"{summary['already_evaluated']} already evaluated, {len(todo)} to evaluate now"
+            f"{summary['already_evaluated']} already evaluated, {len(todo)} to evaluate now "
+            f"({', '.join(order)})"
         )
         if dry_run or not todo:
             return summary
@@ -264,7 +271,7 @@ def run(
                     mean = sum(model_seconds) / len(model_seconds)
                     eta = f" eta~{(len(todo) - index) * mean / 3600:.1f}h"
                 log(
-                    f"  {index}/{len(todo)} [{item.band}] {decision.worth_it:>3} {decision.chance:>3} "
+                    f"  {index}/{len(todo)} [{item.band}{' foreign' if item.foreign else ''}] {decision.worth_it:>3} {decision.chance:>3} "
                     f"{'rules' if status == EVAL_RULES_ONLY else 'model'}{'+tm' if facts.required_text is not None else ''}{eta}  "
                     f"{listing.title[:60]} — {listing.company[:30]}"
                 )

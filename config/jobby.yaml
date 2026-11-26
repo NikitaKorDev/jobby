@@ -55,7 +55,12 @@ tailor:
 batch:
   # null = process everything left after the pre-filter. Set later after benchmarking.
   max_per_run: null
-  # Listings are processed in search-score bands; within a band, newest first.
+  # Processing order. Listings from foreign boards (anything not in
+  # search.polish_boards) go first, then Polish ones.
+  foreign_first: true
+  # true: most recent posting date first; the search-score band (A-D) only
+  # orders listings posted on the same day.
+  # false: search-score band first, newest first within a band.
   newest_first: true
 
 determinator:
@@ -79,6 +84,10 @@ search:
   # Technologies seen in at least this many listings' tags are searched for in
   # titles and descriptions (fills listings that have no tags).
   vocabulary_min_listings: 5
+  # Boards that list jobs in Poland. Every other board (the remote boards:
+  # himalayas, wellfound, euremotejobs, ...) counts as foreign, for
+  # batch.foreign_first and the Review page's Foreign / Polish filter.
+  polish_boards: [justjoin, nofluff, nofluffjobs, bulldogjobs, pracuj, praca, olx]
 
 online_check:
   timeout_s: 4

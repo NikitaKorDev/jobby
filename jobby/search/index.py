@@ -2,9 +2,11 @@
 
 It ranks rather than filters. A listing is excluded only on strong evidence
 (the board's own field plus a description that does not contradict it, or an
-explicit title); anything unknown stays in. Every other listing gets a score,
-and the determinator works through them in score bands, newest first within a
-band, so likely matches are evaluated in the first hours of a run.
+explicit title); anything unknown stays in. Every other listing gets a score
+and a score band. The determinator works through foreign-board listings first
+(batch.foreign_first), then by posting date, newest first, with the band
+ordering listings of the same day (batch.newest_first; when off, band first
+and newest within a band).
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Iterable
 
-from ..config import Config, Criteria
+from ..config import FOREIGN, Config, Criteria
 from ..data.duck import Listing
 from ..tags import Tags
 from .normalize import (
@@ -81,6 +83,7 @@ class Ranked:
     excluded: str | None = None
     dup_of: str | None = None
     signals: list[str] = field(default_factory=list)
+    foreign: bool = False  # listed on a board outside search.polish_boards
 
     def as_row(self) -> dict:
         f = self.features
@@ -293,6 +296,7 @@ def rank(
                 band=band_for(value),
                 excluded=exclusion(f, criteria, cfg),
                 signals=signals,
+                foreign=cfg.search.origin(f.board) == FOREIGN,
             )
         )
 
@@ -313,15 +317,27 @@ def rank(
             else:
                 item.dup_of = twin.features.job_id
 
-    ranked.sort(key=order_key)
+    ranked.sort(
+        key=lambda item: order_key(
+            item, foreign_first=cfg.batch.foreign_first, newest_first=cfg.batch.newest_first
+        )
+    )
     return ranked
 
 
-def order_key(item: Ranked) -> tuple:
-    """Processing order: band A first, newest first within a band."""
+def order_key(item: Ranked, *, foreign_first: bool = True, newest_first: bool = True) -> tuple:
+    """Processing order: foreign boards first, then newest day first, then band.
+
+    With ``newest_first`` off the band comes before the date. Listings without
+    a date go last within their group.
+    """
     band_index = [name for name, _ in BANDS].index(item.band)
-    date = item.features.date or ""
-    return (band_index, _neg(date), -item.score, item.features.job_id)
+    day = (item.features.date or "")[:10]
+    recency = (not day, _neg(day))
+    origin = 0 if item.foreign or not foreign_first else 1
+    if newest_first:
+        return (origin, *recency, band_index, -item.score, item.features.job_id)
+    return (origin, band_index, *recency, -item.score, item.features.job_id)
 
 
 def _neg(text: str) -> str:

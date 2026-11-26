@@ -33,6 +33,12 @@ PROJECT_DIR = PACKAGE_DIR.parent
 DEFAULT_CONFIG_PATH = PROJECT_DIR / "config" / "jobby.yaml"
 DEFAULT_ENV_PATH = PROJECT_DIR / ".env"
 
+# Boards that list jobs in Poland (job-market-analysis board names). Every
+# other board is "foreign". Overridden by search.polish_boards.
+DEFAULT_POLISH_BOARDS = ("justjoin", "nofluff", "nofluffjobs", "bulldogjobs", "pracuj", "praca", "olx")
+FOREIGN = "foreign"
+POLISH = "polish"
+
 
 class ConfigError(RuntimeError):
     """Raised when configuration is missing or invalid."""
@@ -117,7 +123,11 @@ class TailorConfig:
 @dataclass(frozen=True)
 class BatchConfig:
     max_per_run: int | None
+    # Most recent posting date first; the fit band only orders listings
+    # posted on the same day. False: fit band first, newest within a band.
     newest_first: bool
+    # Listings from foreign (non-Polish) boards are evaluated before Polish ones.
+    foreign_first: bool = True
 
 
 @dataclass(frozen=True)
@@ -129,6 +139,13 @@ class SearchConfig:
     # A technology seen in at least this many listings' tags is part of the
     # vocabulary used to find technologies in titles and descriptions.
     vocabulary_min_listings: int
+    # Boards that list jobs in Poland, lowercase; every other board is foreign.
+    polish_boards: tuple[str, ...] = DEFAULT_POLISH_BOARDS
+
+    def origin(self, board: str | None) -> str:
+        """'foreign' for a known board outside polish_boards, else 'polish'."""
+        name = (board or "").strip().lower()
+        return FOREIGN if name and name not in self.polish_boards else POLISH
 
 
 @dataclass(frozen=True)
@@ -330,10 +347,16 @@ def load_config(path: str | Path | None = None, *, sample: str | None = None) ->
         batch=BatchConfig(
             max_per_run=max_per_run,
             newest_first=bool(batch.get("newest_first", True)),
+            foreign_first=bool(batch.get("foreign_first", True)),
         ),
         search=SearchConfig(
             exclude_min_years=int(search.get("exclude_min_years", 4)),
             vocabulary_min_listings=int(search.get("vocabulary_min_listings", 5)),
+            polish_boards=(
+                _str_tuple(search["polish_boards"], "search.polish_boards")
+                if search.get("polish_boards") is not None
+                else DEFAULT_POLISH_BOARDS
+            ),
         ),
         determinator=DeterminatorConfig(
             tech_extractor=tech_extractor,
