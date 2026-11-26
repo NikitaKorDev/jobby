@@ -550,6 +550,203 @@ button:focus-visible {
   margin-top: 10px;
 }
 
+/* -- review filters ------------------------------------------------------------------- */
+
+.filters {
+  display: grid;
+  gap: 10px;
+  margin: -12px 0 20px;
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--shadow-1);
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.filter-controls {
+  justify-content: flex-start;
+}
+
+.fseg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--fill-2);
+}
+
+.fseg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.25s, color 0.2s, box-shadow 0.25s, transform 0.15s;
+}
+
+.fseg-item:hover {
+  color: var(--text);
+}
+
+.fseg-item:active {
+  transform: scale(0.96);
+}
+
+.fseg-item.on {
+  background: var(--seg-thumb);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 3px 10px rgba(0, 0, 0, 0.08);
+}
+
+.fseg-count {
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.fseg-item.on .fseg-count {
+  background: var(--grad-primary);
+  color: #fff;
+}
+
+.fsearch {
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--text-3);
+  transition: box-shadow 0.2s, background 0.2s;
+}
+
+.fsearch:focus-within {
+  background: var(--fill);
+  box-shadow: 0 0 0 3px var(--focus);
+}
+
+.fsearch input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.fsearch input::placeholder {
+  color: var(--text-3);
+}
+
+.fselect {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.fselect select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 36px;
+  max-width: 230px;
+  padding: 0 32px 0 14px;
+  border: 1px solid var(--sep);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.fselect select:hover {
+  background: var(--fill-2);
+  color: var(--text);
+}
+
+.fselect select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.fselect .icon {
+  position: absolute;
+  right: 12px;
+  pointer-events: none;
+}
+
+.fselect.on {
+  color: var(--chip-on-text);
+}
+
+.fselect.on select {
+  background: var(--chip-on-bg);
+  border-color: transparent;
+}
+
+.fselect select option {
+  color: var(--text);
+  background: var(--surface-solid);
+}
+
+.list-meta .spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-left: 8px;
+  vertical-align: -1px;
+  color: var(--text-3);
+}
+
+.cards.is-refreshing {
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+
+.meta-item.meta-foreign {
+  background: color-mix(in srgb, var(--indigo) 13%, transparent);
+  color: var(--indigo-text);
+}
+
+.meta-item.meta-foreign .icon {
+  color: inherit;
+}
+
 /* -- stat tiles ------------------------------------------------------------------------ */
 
 .tiles {
@@ -1889,6 +2086,35 @@ button:focus-visible {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 24px;
+  }
+
+  .filters {
+    margin-top: -8px;
+    padding: 10px;
+    border-radius: 20px;
+  }
+
+  .fseg {
+    display: flex;
+    width: 100%;
+  }
+
+  .fseg-item {
+    flex: 1;
+    padding: 0 8px;
+  }
+
+  .fsearch {
+    flex-basis: 100%;
+  }
+
+  .fselect {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  .fselect select {
+    width: 100%;
+    max-width: none;
   }
 
   .tile {

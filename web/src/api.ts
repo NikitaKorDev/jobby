@@ -3,6 +3,10 @@
 export type QueueStatus = "queued" | "generating" | "ready" | "failed";
 export type Outcome = "rejected" | "accepted" | "no_response";
 export type ApplyResult = "queued" | "gone" | "inconclusive";
+export type Origin = "foreign" | "polish";
+export type WorkModeFilter = "remote" | "hybrid" | "office" | "unknown";
+export type SeniorityFilter = "intern" | "junior" | "mid" | "senior" | "lead" | "expert" | "manager" | "unknown";
+export type ListingSort = "fit" | "newest";
 
 export interface Listing {
   job_id: string;
@@ -18,6 +22,28 @@ export interface Listing {
   role_summary: string | null;
   missing_required: string[] | null;
   processed_at: string | null;
+  date_posted: string | null;
+  origin: Origin;
+}
+
+/** Review-page filters; unset fields don't filter. */
+export interface ListingQuery {
+  origin?: Origin | null;
+  board?: string | null;
+  work_mode?: WorkModeFilter | null;
+  seniority?: SeniorityFilter | null;
+  q?: string | null;
+  min_chance?: number | null;
+  sort?: ListingSort;
+}
+
+/** Counts over every listing awaiting review (GET /api/listings/facets). */
+export interface Facets {
+  total: number;
+  origin: Record<Origin, number>;
+  boards: { board: string; origin: Origin; count: number }[];
+  work_modes: Record<string, number>;
+  seniority: Record<string, number>;
 }
 
 export interface QueueItem {
@@ -103,8 +129,14 @@ const id = (jobId: string) => encodeURIComponent(jobId);
 
 export const api = {
   stats: () => request<Stats>("GET", "/api/stats"),
-  listings: (limit: number, offset: number) =>
-    request<{ items: Listing[]; total: number }>("GET", `/api/listings?limit=${limit}&offset=${offset}`),
+  listings: (limit: number, offset: number, query: ListingQuery = {}) => {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== null && value !== undefined && value !== "") params.set(key, String(value));
+    }
+    return request<{ items: Listing[]; total: number }>("GET", `/api/listings?${params}`);
+  },
+  facets: () => request<Facets>("GET", "/api/listings/facets"),
   reject: (jobId: string) => request<{ ok: boolean }>("POST", `/api/listings/${id(jobId)}/reject`),
   apply: (jobId: string, force = false) =>
     request<{ result: ApplyResult; detail: string }>("POST", `/api/listings/${id(jobId)}/apply`, { force }),
@@ -150,6 +182,19 @@ export function relativeTime(iso: string | null | undefined): string {
     if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
   }
   return "just now";
+}
+
+/** A posting date ("2026-11-22") relative to today in local time: "today", "yesterday", "3 days ago". */
+export function relativeDay(day: string | null | undefined): string {
+  if (!day) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
+  if (!match) return day;
+  const then = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((then.getTime() - today.getTime()) / 86_400_000);
+  if (Math.abs(days) >= 14) return relativeTime(then.toISOString());
+  return rtf.format(days, "day");
 }
 
 /** Only allow http(s) links from listing data to be rendered as hrefs. */
