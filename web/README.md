@@ -91,8 +91,10 @@ The downloaded "DOCX" from the mock is a short text file, only for checking the 
 The nav reads as a pipeline: **Review → Tailored → Applied** (routes stay
 `#/processed`, `#/tailored`, `#/applications`).
 
-- **Review** (`#/processed`): `worth_it = yes` listings, best fit score first, 50
-  at a time ("Show more"). The fit score ring is tiered Strong (70+), Good
+- **Review** (`#/processed`): `worth_it = yes` listings, sorted by best fit
+  score or newest posting, 50 at a time ("Show more"). Filters: origin (All /
+  Foreign / Polish), text search, board, work mode, level and minimum fit; they
+  are kept in `localStorage`. Counts come from `/api/listings/facets`. The fit score ring is tiered Strong (70+), Good
   (40–69) and Stretch (<40); it is a ranking aid, not a probability. Apply checks
   the listing is still online: queued (moves to Tailored), gone (removed) or
   inconclusive (a confirm sheet offers "Tailor anyway" and re-sends with

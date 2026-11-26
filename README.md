@@ -9,8 +9,10 @@ API.
 Listings come from
 [job-market-analysis](https://github.com/NikitaKorDev/job-market-analysis),
 a set of scrapers for Polish job boards (justjoin.it, No Fluff Jobs,
-Bulldogjob, pracuj.pl, praca.pl, OLX). Jobby only reads that data. It does no
-scraping of its own.
+Bulldogjob, OLX; the pracuj.pl scraper is currently disabled) and remote-first
+boards abroad (Himalayas, Wellfound, EU Remote Jobs, WorkRemotely.eu, We Work
+Remotely, RemoteOK, Remotive, Welcome to the Jungle). Jobby only reads that
+data. It does no scraping of its own.
 
 ## Try it
 
@@ -83,7 +85,10 @@ flowchart LR
    split and aliased, seniority taken from the board field or title, work mode
    and years of experience read from the description. Listings are scored and
    ranked. The same job posted on several boards or for several cities is
-   evaluated once.
+   evaluated once. Listings from foreign boards (any board not in
+   `search.polish_boards`) are evaluated first, then the most recent posting
+   date first, with the score band ordering listings of the same day
+   (`batch.foreign_first`, `batch.newest_first`).
 2. **Rules before the model.** When a board lists required technologies and
    more of them are missing from your skills than `max_missing_required`
    allows, the listing is a "no" without a model call. For boards without
@@ -113,9 +118,9 @@ A small Vite + React app served by the FastAPI backend at
 
 | Page | What it does |
 |---|---|
-| **Processed** | Listings judged worth applying to, best fit first. Apply or reject each one. |
+| **Review** | Listings judged worth applying to, best fit or newest first. Filter by origin (Foreign / Polish), board, work mode, level, minimum fit and a text search; filters are kept between visits. Apply or reject each one. |
 | **Tailored** | The resume queue. Download finished DOCX files, retry failures, mark a listing as applied. |
-| **Applications** | Listings you applied to, with an outcome per listing (no response, rejected, accepted). |
+| **Applied** | Listings you applied to, with an outcome per listing (no response, rejected, accepted). |
 
 See [`web/README.md`](web/README.md) for frontend development, including a
 dependency-free mock API.
@@ -123,7 +128,7 @@ dependency-free mock API.
 ## Telegram bot
 
 Jobby also has an [aiogram](https://aiogram.dev) bot, so you can triage
-listings from your phone. It is a remote control for the first two web pages,
+listings from your phone. It is a remote control for the first two web pages (Review and Tailored),
 not a separate application: it calls the same local `/api` as the web UI, so
 the SQLite store and the resume worker still live on your PC.
 
@@ -132,8 +137,8 @@ the SQLite store and the resume worker still live on your PC.
 | **Review** | One listing at a time, best fit first. **Generate resume** queues a tailored DOCX; **Decline** deletes it. The listing link is in every message. |
 | **Resumes** | One queue item at a time. Download the finished DOCX, open the listing, then **Mark applied**. Failed entries can be retried. |
 
-There is intentionally no Applications page in the bot. Outcomes stay on your
-PC; **Mark applied** just moves the listing to the web UI's Applications page.
+There is intentionally no Applied page in the bot. Outcomes stay on your
+PC; **Mark applied** just moves the listing to the web UI's Applied page.
 
 ### Setup
 
@@ -242,7 +247,7 @@ The `python -m jobby` command gives finer control:
 
 | Command | Purpose |
 |---|---|
-| `run [--limit N] [--dry-run] [--redecide] [--model M]` | Rank and evaluate listings. `--dry-run` only reports what would be evaluated. `--redecide` re-applies the criteria to stored results without the model. |
+| `run [--limit N] [--dry-run] [--redecide] [--model M] [--text-only] [--tech-extractor llm\|logreg]` | Rank and evaluate listings. `--dry-run` only reports what would be evaluated. `--redecide` re-applies the criteria to stored results without the model. For the last two options see [Tech model](#tech-model). |
 | `serve [--no-bot]` | Start the web UI, API and Telegram bot. `--no-bot` leaves the bot off. |
 | `bot` | Start only the Telegram bot. The API must already be running. |
 | `search [--top N]` | Show the pre-search summary and the top-ranked listings. |
@@ -341,9 +346,13 @@ jobby/
 │   ├── bot/             aiogram Telegram bot (a client of the API)
 │   ├── data/            DuckDB reader, SQLite store
 │   ├── online.py        "is this offer still up?" per board
+│   ├── config.py        loads jobby.yaml, criteria and .env
+│   ├── resume.py        reads the resume DOCX
+│   ├── tags.py          technology names and aliases
 │   ├── bench.py         labeling and model benchmark
 │   └── ollama_client.py
 ├── web/                 Vite + React + TypeScript UI
+├── experiments/         the tiny tech extractor study and model export
 ├── fixtures/            demo listings database and its builder
 ├── samples/             fictional candidates for the demo, and their builder
 ├── Dockerfile           two stages: build the UI, then the Python app
