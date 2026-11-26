@@ -281,3 +281,7 @@ list claims nothing its resume doesn't say.
 The sample resumes are generated, so edit the profiles in
 `samples/build_samples.py` and run `python samples/build_samples.py` instead
 of editing the DOCX files by hand.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
