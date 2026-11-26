@@ -237,6 +237,8 @@ def test_runner_end_to_end(tmp_path, monkeypatch):
         resume=dataclasses.replace(cfg.resume, tags=tags_file),
     )
     monkeypatch.setattr(runner_mod, "resolve_ollama_url", lambda cfg: "http://stub")
+    # Pin strict criteria so the result doesn't depend on the user's config/criteria.yaml.
+    monkeypatch.setattr(runner_mod, "load_criteria", lambda cfg: CRITERIA)
     calls: list[str] = []
 
     def fake_chat(base_url, model, *, system, prompt, **kwargs):
