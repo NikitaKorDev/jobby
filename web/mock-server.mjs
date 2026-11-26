@@ -142,8 +142,58 @@ const sample = [
   },
 ];
 
+// Listings from boards outside Poland (the "Foreign" filter on the Review page).
+sample.push(
+  {
+    job_id: "him-4001",
+    title: "Junior Backend Engineer (Python)",
+    company: "Corvid Labs",
+    board: "himalayas",
+    url: "https://himalayas.app/companies/corvid-labs/jobs/junior-backend-engineer-python",
+    city: null,
+    work_mode: "remote",
+    seniority: "junior",
+    chance: 78,
+    reasoning: "Fully remote across the EU; Python, FastAPI and PostgreSQL all match the resume.",
+    role_summary: "Ship API endpoints for a developer-tools product used by small engineering teams.",
+    missing_required: [],
+  },
+  {
+    job_id: "wf-5001",
+    title: "Software Engineer, Data Platform",
+    company: "Maple & Finch",
+    board: "wellfound",
+    url: "https://wellfound.com/jobs/5001-software-engineer-data-platform",
+    city: "Berlin",
+    work_mode: "remote",
+    seniority: "junior, mid",
+    chance: 63,
+    reasoning: "Remote with a Berlin hub; Python and SQL match, Airflow is listed as nice to have.",
+    role_summary: "Build ingestion jobs and data quality checks for a seed-stage analytics startup.",
+    missing_required: ["Airflow"],
+  },
+  {
+    job_id: "eur-6001",
+    title: "Python Developer",
+    company: "Nordlicht Software",
+    board: "euremotejobs",
+    url: "https://euremotejobs.com/job/python-developer-nordlicht-software",
+    city: null,
+    work_mode: null,
+    seniority: "mid",
+    chance: 52,
+    reasoning: "EU-remote Python role; the work mode is not stated in the listing.",
+    role_summary: "Maintain Django services for a logistics marketplace.",
+    missing_required: [],
+  },
+);
+
+const POLISH_BOARDS = new Set(["justjoin", "nofluff", "nofluffjobs", "bulldogjobs", "pracuj", "praca", "olx"]);
+const originOf = (board) => (board && !POLISH_BOARDS.has(board.toLowerCase()) ? "foreign" : "polish");
+const day = (daysAgo) => new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
+
 sample.forEach((l, i) => {
-  listings.set(l.job_id, { ...l, processed_at: ago(90 - i * 7) });
+  listings.set(l.job_id, { ...l, origin: originOf(l.board), date_posted: i % 4 === 3 ? null : day(i % 6), processed_at: ago(90 - i * 7) });
   state.set(l.job_id, "processed");
 });
 
@@ -247,10 +297,38 @@ const routes = [
     if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(offset) || offset < 0) {
       return [422, { detail: "limit must be 1..500 and offset >= 0" }];
     }
+    const p = url.searchParams;
+    const sort = p.get("sort") ?? "fit";
+    if (!["fit", "newest"].includes(sort)) return [422, { detail: "sort: Input should be 'fit' or 'newest'" }];
+    const boards = p.getAll("board").map((b) => b.toLowerCase());
+    const q = (p.get("q") ?? "").trim().toLowerCase();
+    const minChance = p.get("min_chance") === null ? null : Number(p.get("min_chance"));
+    const levels = (l) => (l.seniority ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
     const all = [...listings.values()]
       .filter((l) => state.get(l.job_id) === "processed")
-      .sort((a, b) => b.chance - a.chance || a.processed_at.localeCompare(b.processed_at));
+      .filter((l) => !p.get("origin") || l.origin === p.get("origin"))
+      .filter((l) => !boards.length || boards.includes((l.board ?? "").toLowerCase()))
+      .filter((l) => !p.get("work_mode") || (l.work_mode ?? "unknown") === p.get("work_mode"))
+      .filter((l) => !p.get("seniority") || (p.get("seniority") === "unknown" ? !levels(l).length : levels(l).includes(p.get("seniority"))))
+      .filter((l) => !q || [l.title, l.company, l.role_summary].some((v) => (v ?? "").toLowerCase().includes(q)))
+      .filter((l) => minChance === null || l.chance >= minChance)
+      .sort(sort === "newest"
+        ? (a, b) => (!a.date_posted) - (!b.date_posted) || (b.date_posted ?? "").localeCompare(a.date_posted ?? "") || b.chance - a.chance
+        : (a, b) => b.chance - a.chance || a.processed_at.localeCompare(b.processed_at));
     return [200, { items: all.slice(offset, offset + limit), total: all.length }];
+  }],
+
+  ["GET", /^\/api\/listings\/facets$/, () => {
+    const open = [...listings.values()].filter((l) => state.get(l.job_id) === "processed");
+    const tally = (values) => values.reduce((acc, v) => ((acc[v] = (acc[v] ?? 0) + 1), acc), {});
+    const boards = tally(open.map((l) => l.board));
+    return [200, {
+      total: open.length,
+      origin: { foreign: 0, polish: 0, ...tally(open.map((l) => l.origin)) },
+      boards: Object.entries(boards).sort((a, b) => b[1] - a[1]).map(([board, count]) => ({ board, origin: originOf(board), count })),
+      work_modes: tally(open.map((l) => l.work_mode ?? "unknown")),
+      seniority: tally(open.flatMap((l) => { const s = (l.seniority ?? "").split(",").map((x) => x.trim()).filter(Boolean); return s.length ? s : ["unknown"]; })),
+    }];
   }],
 
   ["POST", /^\/api\/listings\/([^/]+)\/reject$/, ([id]) => {
